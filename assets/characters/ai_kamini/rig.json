@@ -61,13 +61,13 @@
   },
   "accent": "#F2C14E",
   "palette": {
-    "skin": "#AA644E",
-    "kurta": "#428156",
-    "dhoti": "#428255",
-    "turban": "#364D3E",
-    "saree": "#428156",
-    "blouse": "#428156",
-    "pallu": "#4A9060"
+    "skin": "#B97C5B",
+    "kurta": "#2A7E41",
+    "dhoti": "#2C8042",
+    "turban": "#324A3C",
+    "saree": "#2A7E41",
+    "blouse": "#2A7E41",
+    "pallu": "#2F8D49"
   },
   "gender": "female",
   "age": "young",
@@ -76,10 +76,10 @@
   "description": "Young village woman, long black braid, green and gold saree, red bindi, gold earrings, warm smile",
   "source": {
     "engine": "comfyui-flux2",
-    "sheet": "output\\character_sheets\\ai_kamini.png",
-    "prompt": "",
-    "seed": 0,
-    "head_ratio": 0.3,
+    "sheet": "F:\\AI\\cartoon-story-pipeline\\output\\character_sheets\\kamini_pose_20261130.png",
+    "prompt": "young adult Indian woman, Young village woman, long black braid, green and gold saree, red bindi, gold earrings, warm smile, standing in a clear three-quarter view turned to the right side of the frame, nose and chin pointing right, one ear visible, shoulders angled to the right, looking toward the right, wearing a #B03A48 saree with a matching blouse. flat 2D vector cartoon character for a family-friendly Indian animated series, clean dark-brown linework, soft cel shading, warm brown skin, stylised cartoon proportions with the head about one third of the total body height, large expressive eyes, full body standing straight, three-quarter view turned slightly to the right, arms held clearly away from the torso with a visible gap between each arm and the body, hands clear of the hips, both feet visible, neutral expression, single character, plain solid chroma green background, no cast shadow, no text, no watermark.",
+    "seed": 20261130,
+    "head_ratio": 0.3001,
     "head_px": 359
   }
 }

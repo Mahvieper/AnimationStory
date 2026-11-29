@@ -352,7 +352,9 @@ How a sheet becomes a rig:
    (`AI_CHARACTER_WIDTH` × `AI_CHARACTER_HEIGHT`, default 832×1216). With
    `--init-image` the exact stage pose is used as an img2img base, and a
    ControlNet OpenPose/Depth graph is used when `CSP_COMFY_CHAR_CONTROLNET`
-   points at an installed model.
+   points at an installed model. The sheet must face right: the animator
+   mirrors it to turn the character left, so a near-frontal face makes the
+   staged turn read as if the character is looking at the camera.
 2. The background is keyed out (green or white, with a spill-safe fringe) and
    the head, neck, shoulders, torso and any detached arms are measured from the
    alpha profile.
