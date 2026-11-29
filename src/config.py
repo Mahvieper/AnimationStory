@@ -102,6 +102,21 @@ COMFY_VAE = os.environ.get("CSP_COMFY_VAE", "flux2-vae.safetensors")
 AI_BACKGROUND_RETRIES = int(os.environ.get("CSP_BG_RETRIES", "2"))
 
 # ---------------------------------------------------------------------------
+# AI character rigs (ComfyUI + Flux.2)
+# ---------------------------------------------------------------------------
+# Off by default: auto-cast stays instant with the hand-drawn rigs.  Set
+# CSP_AI_CHARACTERS=1 to let new characters be painted by the local model.
+AI_CHARACTERS = os.environ.get("CSP_AI_CHARACTERS", "0") not in {"0", "false", "no"}
+AI_CHARACTER_WIDTH = int(os.environ.get("CSP_CHAR_WIDTH", "832"))
+AI_CHARACTER_HEIGHT = int(os.environ.get("CSP_CHAR_HEIGHT", "1216"))
+AI_CHARACTER_STEPS = int(os.environ.get("CSP_CHAR_STEPS", "8"))
+AI_CHARACTER_SEED = int(os.environ.get("CSP_CHAR_SEED", "20261129"))
+AI_CHARACTER_DENOISE = float(os.environ.get("CSP_CHAR_DENOISE", "0.78"))
+AI_CHARACTER_RETRIES = int(os.environ.get("CSP_CHAR_RETRIES", "2"))
+# Optional ControlNet (OpenPose/Depth) checkpoint name in ComfyUI's models dir.
+COMFY_CHAR_CONTROLNET = os.environ.get("CSP_CHAR_CONTROLNET", "").strip()
+
+# ---------------------------------------------------------------------------
 # Local LLM (Ollama)
 # ---------------------------------------------------------------------------
 OLLAMA_URL = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434")

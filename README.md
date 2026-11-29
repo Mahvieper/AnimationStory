@@ -321,6 +321,65 @@ name written in Devanagari is kept as-is. A Latin proper name such as `Meera`
 stays Latin in Hindi fallback text — pass `--display "मीरा"` if you want
 Devanagari (the LLM path writes its own names).
 
+### AI character sheets (ComfyUI + Flux.2)
+
+If a local ComfyUI is installed with Flux.2 Klein, the factory can draw a whole
+character from a sentence and slice it into the same rig format:
+
+```powershell
+# One AI character (ComfyUI starts automatically if it is not running)
+.\\.venv\\Scripts\\python.exe -m src.comfy_characters --name "ai_vikram" `
+    --display "Vikram" --desc "plump merchant, red turban, curled moustache" `
+    --gender male --age middle
+
+# Slice a sheet you already have (no GPU needed) — handy for testing
+.\\.venv\\Scripts\\python.exe -m src.comfy_characters --sheet output\\sheets\\vikram.png `
+    --name "ai_vikram" --desc "plump merchant" --gender male --out assets\\characters\\ai_vikram
+
+# Slicer self-test: synthesises a sheet, cuts it, writes output\\selftest\\preview.png
+.\\.venv\\Scripts\\python.exe -m src.comfy_characters --self-test
+```
+
+Enable it for normal casting with `CSP_AI_CHARACTERS=1` (the dashboard picks it
+up too) or `--ai` on the factory CLI; it stays opt-in so auto-cast remains
+instant and offline without a GPU. When generation fails, or the sheet breaks
+the rig contract, the factory falls back to the drawn rig unless `--ai-strict`
+(`ai_strict=True`) is set.
+
+How a sheet becomes a rig:
+
+1. Flux.2 Klein draws one 3/4-view full body on chroma green
+   (`AI_CHARACTER_WIDTH` × `AI_CHARACTER_HEIGHT`, default 832×1216). With
+   `--init-image` the exact stage pose is used as an img2img base, and a
+   ControlNet OpenPose/Depth graph is used when `CSP_COMFY_CHAR_CONTROLNET`
+   points at an installed model.
+2. The background is keyed out (green or white, with a spill-safe fringe) and
+   the head, neck, shoulders, torso and any detached arms are measured from the
+   alpha profile.
+3. The head is cropped into the 480 px box and the face is repainted as flat
+   vector art — skin, brows, nose, moustache — so every character gets the same
+   eye and mouth geometry, then `eyes_open/closed` and the nine `mouth_*`
+   layers are placed on the detected face.
+4. The body and head are aligned to `head_anchor`/`head_size`, so
+   `rig.json`, the animator and the dashboard treat it exactly like a drawn
+   character.
+
+Limits worth knowing:
+
+- The model often paints the arms into the kurta. When the arms are not
+  separate connected components the slicer keeps them on the body and writes
+  empty `arm_*` layers (`arms_separable: false` in `rig.json`), so the
+  character animates head, eyes and mouth but does not gesture. Asking for
+  "arms away from the body" in `--desc` sometimes helps.
+- A head between 20 % and 45 % of the figure height is accepted; anything else
+  is rejected (or forced with `--allow-any`).
+- ControlNet needs real OpenPose/Depth models in
+  `C:\AI\comfyui\models\controlnet`; without them the graph is skipped.
+
+Settings: `CSP_AI_CHARACTERS`, `CSP_CHAR_WIDTH`, `CSP_CHAR_HEIGHT`,
+`CSP_CHAR_STEPS`, `CSP_CHAR_SEED`, `CSP_CHAR_DENOISE`, `CSP_CHAR_RETRIES`,
+`CSP_CHAR_CONTROLNET` — see `src/config.py`.
+
 Manual route:
 
 1. Create `assets/characters/<name>/` with the layers above.

@@ -466,6 +466,11 @@ def create_character(
     used_hi: dict[str, int] | None = None,
     gender: str | None = None,
     age: str | None = None,
+    prefer_ai: bool | None = None,
+    ai_sheet: Path | None = None,
+    ai_allow_any: bool = False,
+    ai_init_image: bool = False,
+    ai_strict: bool = False,
 ) -> dict:
     """Render one new rig (or regenerate an existing custom one)."""
     config.ensure_directories()
@@ -502,7 +507,30 @@ def create_character(
         age_hint=age,
     )
     out_dir = config.CHARACTERS_DIR / requested
-    rig_path = build_character(spec, out_dir, force=force or description_changed)
+    want_ai = bool(prefer_ai) or bool(ai_sheet) or (prefer_ai is None and config.AI_CHARACTERS)
+    rig_path = None
+    if want_ai:
+        try:
+            from .comfy_characters import create_ai_character
+
+            rig_path = create_ai_character(
+                spec,
+                out_dir,
+                description,
+                force=force or description_changed,
+                sheet=ai_sheet,
+                allow_any=ai_allow_any,
+                use_init_image=ai_init_image,
+            )
+        except Exception as exc:  # noqa: BLE001
+            if ai_strict:
+                raise
+            get_logger().warning(
+                "AI rig unavailable for %s (%s); drawing the fallback", spec.name, exc
+            )
+            rig_path = None
+    if rig_path is None:
+        rig_path = build_character(spec, out_dir, force=force or description_changed)
 
     rig = json.loads(Path(rig_path).read_text(encoding="utf-8"))
     rig["description"] = description.strip()
@@ -529,6 +557,7 @@ def create_character(
         "voice_en": spec.voice_en,
         "voice_hi": spec.voice_hi,
         "pitch": spec.pitch,
+        "ai": bool(rig.get("ai_generated")),
     }
 
 
@@ -537,6 +566,8 @@ def auto_cast(
     descriptions: list[str] | None = None,
     *,
     force: bool = False,
+    prefer_ai: bool | None = None,
+    ai_strict: bool = False,
 ) -> list[dict]:
     """Create ``count`` characters, reusing identical descriptions."""
     config.ensure_directories()
@@ -596,6 +627,8 @@ def auto_cast(
             force=force,
             used_en=used_en,
             used_hi=used_hi,
+            prefer_ai=prefer_ai,
+            ai_strict=ai_strict,
         )
         taken.add(result["name"])
         display_taken.add(result["display_name"].strip().lower())
@@ -620,6 +653,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--count", type=int, default=0, help="how many to auto-cast")
     parser.add_argument("--force", action="store_true", help="regenerate existing rigs")
     parser.add_argument("--list", action="store_true", help="list installed characters")
+    parser.add_argument(
+        "--ai",
+        action="store_true",
+        help="paint the character with the local ComfyUI model (needs Flux.2)",
+    )
+    parser.add_argument(
+        "--ai-strict",
+        action="store_true",
+        help="fail instead of falling back to the drawn rig when the AI sheet is unusable",
+    )
     args = parser.parse_args(argv)
 
     if args.list:
@@ -635,11 +678,19 @@ def main(argv: list[str] | None = None) -> int:
             " ".join(args.desc),
             name=args.name,
             force=args.force,
+            prefer_ai=True if args.ai else None,
+            ai_strict=args.ai_strict,
         )
         print(json.dumps(result, indent=2, ensure_ascii=False))
         return 0
 
-    created = auto_cast(args.count or len(args.desc) or 1, args.desc, force=args.force)
+    created = auto_cast(
+        args.count or len(args.desc) or 1,
+        args.desc,
+        force=args.force,
+        prefer_ai=True if args.ai else None,
+        ai_strict=args.ai_strict,
+    )
     print(json.dumps(created, indent=2, ensure_ascii=False))
     return 0
 
