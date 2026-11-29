@@ -1159,6 +1159,36 @@ def _palette(
 # ---------------------------------------------------------------------------
 # Slicing
 # ---------------------------------------------------------------------------
+def _inherited_voice(spec: CharacterSpec) -> dict:
+    """Borrow a cloned reference voice from a starter rig of the same gender.
+
+    The cast manager can only hand Chatterbox a reference WAV when the rig
+    carries one; without it the line silently falls back to a stock XTTS
+    speaker.  Reusing an existing clone keeps the new character in the same
+    voice family as the rest of the cast.
+    """
+    starters = (
+        ("anita_behen", "didi_gangabai", "kamla_bua")
+        if str(spec.gender).lower() == "female"
+        else ("viraj_kisan", "dadaji_kaka", "elder_vishnu")
+    )
+    for name in starters:
+        rig_path = config.CHARACTERS_DIR / name / "rig.json"
+        if not rig_path.exists():
+            continue
+        try:
+            rig = json.loads(rig_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        voice = rig.get("voice") or {}
+        if voice.get("xtts_speaker_wav"):
+            return {
+                "xtts_speaker": voice.get("xtts_speaker", ""),
+                "xtts_speaker_wav": voice["xtts_speaker_wav"],
+            }
+    return {}
+
+
 def slice_sheet(
     sheet_path: Path,
     out_dir: Path,
@@ -1239,6 +1269,7 @@ def slice_sheet(
             "hi": spec.voice_hi,
             "speed": spec.speed,
             "pitch": spec.pitch,
+            **_inherited_voice(spec),
         },
         "accent": spec.accent,
         "palette": palette,
