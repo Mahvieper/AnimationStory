@@ -1,0 +1,1362 @@
+"""Local web dashboard for the cartoon story pipeline.
+
+Run with the project venv:
+
+    .\\.venv\\Scripts\\python.exe dashboard.py
+    .\\.venv\\Scripts\\python.exe dashboard.py --port 8765 --open
+
+The server wraps ``main.py``: it builds the CLI arguments from the form, streams
+the pipeline log, parses progress out of it and serves the finished MP4 (with
+HTTP range support so the browser player can seek).  Everything stays on the
+machine and binds to 127.0.0.1 by default.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import mimetypes
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import webbrowser
+from collections import deque
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
+
+BASE_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(BASE_DIR))
+
+from src import config  # noqa: E402
+
+TEMPLATE = BASE_DIR / "templates" / "dashboard.html"
+
+LOG_RE = re.compile(
+    r"^(?:(?P<time>\d{2}:\d{2}:\d{2}) \| )?(?P<level>DEBUG|INFO|WARNING|WARN|ERROR|CRITICAL)"
+    r"\s+\| (?P<msg>.*)$"
+)
+RE_PREPROD = re.compile(r"Pre-production scene (\d+)/(\d+)")
+RE_RENDER = re.compile(r"Rendering (?P<scene>\S+): (?P<frames>\d+) frames")
+RE_FRAME = re.compile(r"frame (?P<frame>\d+)/(?P<total>\d+) \((?P<pct>\d+)%\)")
+RE_TIMELINE = re.compile(r"Timeline ready: ([\d.]+)s")
+RE_MASTER = re.compile(r"Master ready: (?P<name>\S+) \| (?P<head>.*)")
+RE_DONE = re.compile(r"DONE in ([0-9:.]+)")
+RE_STILLS = re.compile(r"Still: (.+)$")
+
+
+def _slugify(name: str) -> str:
+    slug = re.sub(r"[^A-Za-z0-9_-]+", "-", (name or "").strip()).strip("-").lower()
+    return slug or "dashboard_story"
+
+
+def _voicelist() -> dict[str, list[str]]:
+    """Group the Kokoro voice bank into English and Hindi choices."""
+    fallback_en = [
+        "am_onyx", "am_adam", "am_michael", "am_onyx", "am_echo", "am_eric",
+        "am_fenrir", "am_liam", "am_puck", "am_santa", "af_heart", "af_bella",
+        "af_sarah", "bf_emma", "bm_george", "bm_lewis",
+    ]
+    fallback_hi = ["hm_omega", "hm_psi", "hf_alpha", "hf_beta"]
+    path = Path(config.KOKORO_VOICES)
+    if not path.exists():
+        return {"en": sorted(set(fallback_en)), "hi": fallback_hi}
+    try:
+        import numpy as np
+
+        keys = sorted(np.load(path).keys())
+    except Exception:  # noqa: BLE001
+        return {"en": sorted(set(fallback_en)), "hi": fallback_hi}
+    english = [k for k in keys if k[:1] in ("a", "b", "e", "f", "i", "j", "p", "z")]
+    hindi = [k for k in keys if k.startswith("h")]
+    # Drop non-English banks from the English menu, keep the useful ones.
+    english = [k for k in english if k[:1] in ("a", "b", "e")]
+    return {"en": english or fallback_en, "hi": hindi or fallback_hi}
+
+
+def _xtts_voicelist() -> dict[str, list[str]]:
+    """The 58 built-in XTTS v2 speaker latents, grouped for the voice menus."""
+    from src.voice_bank import FEMALE_SPEAKERS, MALE_SPEAKERS
+
+    male = list(MALE_SPEAKERS)
+    female = list(FEMALE_SPEAKERS)
+    return {"male": male, "female": female, "all": sorted(male + female)}
+
+
+def _custom_xtts_voices() -> list[dict]:
+    """Reference WAVs saved in the XTTS speakers folder (Viraj, Dadaji, ...)."""
+    from src.voice_bank import load_custom_speakers
+
+    return [
+        {
+            "name": item.name,
+            "path": item.wav,
+            "gender": item.gender,
+            "age": item.age,
+            "style": item.style,
+        }
+        for item in load_custom_speakers()
+    ]
+
+
+def _ollama_models() -> list[str]:
+    # Make the model dropdown useful even when Ollama was closed before the
+    # dashboard opened.  A failed start still returns an empty list.
+    try:
+        from src.ollama_manager import ensure_running, wait_for_models
+
+        ensure_running()
+        return wait_for_models(8.0)
+    except Exception:  # noqa: BLE001
+        return []
+
+
+class Job:
+    def __init__(self) -> None:
+        self.lock = threading.RLock()
+        self.proc: subprocess.Popen | None = None
+        self.state = "idle"
+        self.stage = "Idle"
+        self.percent = 0.0
+        self.started_at: float | None = None
+        self.ended_at: float | None = None
+        self.scene_total = 0
+        self.scene_index = 0
+        self.frame = 0
+        self.frames = 0
+        self.preview_only = False
+        self.output_path: Path | None = None
+        self.workdir: Path | None = None
+        self.config_used: dict = {}
+        self._stop_requested = False
+        self._lines: deque[tuple[int, str, str]] = deque(maxlen=1500)
+        self._next_idx = 0
+
+    # -- log ---------------------------------------------------------------
+    def log_line(self, text: str, level: str = "INFO") -> None:
+        with self.lock:
+            self._lines.append((self._next_idx, text, level))
+            self._next_idx += 1
+
+    def logs_since(self, since: int) -> tuple[list[dict], int]:
+        with self.lock:
+            rows = [
+                {"i": idx, "text": text, "level": level}
+                for idx, text, level in self._lines
+                if idx >= since
+            ]
+            return rows, self._next_idx
+
+    # -- progress ----------------------------------------------------------
+    def _set_progress(self, percent: float, stage: str | None = None) -> None:
+        with self.lock:
+            self.percent = max(self.percent, min(100.0, percent))
+            if stage:
+                self.stage = stage
+
+    def feed(self, raw: str) -> None:
+        match = LOG_RE.match(raw)
+        level = (match.group("level") if match else "INFO") or "INFO"
+        level = {"WARN": "WARNING"}.get(level, level)
+        body = (match.group("msg") if match else raw).strip()
+        self.log_line(raw, level)
+        if not body:
+            return
+
+        m = RE_RENDER.search(body)
+        if m:
+            self.scene_total = max(self.scene_total, self.scene_index + 1)
+            self.frame = 0
+            self.frames = int(m.group("frames"))
+            self.scene_index += 1
+            self.scene_total = max(self.scene_total, self.scene_index)
+            self._set_progress(
+                28 + 64 * (self.scene_index - 1) / max(1, self.scene_total),
+                f"Rendering {m.group('scene')} ({self.scene_index}/{self.scene_total or '?'})",
+            )
+            return
+        m = RE_FRAME.search(body)
+        if m:
+            self.frame = int(m.group("frame"))
+            self.frames = int(m.group("total"))
+            frac = (self.scene_index - 1 + self.frame / max(1, self.frames)) / max(
+                1, self.scene_total
+            )
+            self._set_progress(
+                28 + 64 * frac,
+                f"Rendering scene {self.scene_index}/{self.scene_total} — "
+                f"frame {self.frame}/{self.frames}",
+            )
+            return
+        m = RE_PREPROD.search(body)
+        if m:
+            index, total = int(m.group(1)), int(m.group(2))
+            self.scene_total = total
+            self._set_progress(12 + 14 * (index - 1) / max(1, total), f"Pre-production {index}/{total}")
+            return
+        m = RE_TIMELINE.search(body)
+        if m:
+            self._set_progress(27, f"Timeline ready ({float(m.group(1)):.1f}s)")
+            return
+        if body.startswith("Ollama is not running; starting"):
+            self._set_progress(2, "Starting Ollama")
+            return
+        if body.startswith("Ollama is ready"):
+            self._set_progress(3, "Ollama ready")
+            return
+        if body.startswith("Planning with local LLM"):
+            self._set_progress(4, "Writing storyboard with local LLM")
+            return
+        if body.startswith("Local LLM storyboard accepted"):
+            self._set_progress(9, "Storyboard ready")
+            return
+        if body.startswith("Falling back to deterministic storyboard"):
+            self._set_progress(8, "Using the built-in story")
+            return
+        if body.startswith("Subtitles:") or body.startswith("Subtitle cues:"):
+            self._set_progress(94, "Building subtitles")
+            return
+        if body.startswith("Assembling"):
+            self._set_progress(96, "Assembling scenes")
+            return
+        if body.startswith("Using hardware encoder"):
+            self._set_progress(96, "Hardware encoder selected")
+            return
+        m = RE_MASTER.search(body)
+        if m:
+            self._set_progress(99, "Finalising master")
+            return
+        m = RE_DONE.search(body)
+        if m:
+            self._set_progress(100, "Finished")
+            return
+        if body.startswith("Preview only"):
+            self._set_progress(100, "Preview stills ready")
+            return
+        if body.startswith("Scene ready:"):
+            self._set_progress(self.percent, self.stage)
+
+    # -- lifecycle ---------------------------------------------------------
+    def status(self, since: int) -> dict:
+        with self.lock:
+            now = time.time()
+            elapsed = 0.0
+            if self.started_at:
+                elapsed = (self.ended_at or now) - self.started_at
+            eta = None
+            if self.state in ("running", "stopping") and 2 < self.percent < 99:
+                eta = max(0.0, elapsed * (100 - self.percent) / self.percent - 0)
+            manifest = self._manifest()
+            stills = self._stills()
+            logs, next_idx = self.logs_since(since)
+            output = None
+            if self.output_path and self.output_path.exists() and not self.preview_only:
+                rel = self.output_path.relative_to(BASE_DIR).as_posix()
+                output = {
+                    "url": f"/files/{rel}",
+                    "name": self.output_path.name,
+                    "bytes": self.output_path.stat().st_size,
+                    "mtime": self.output_path.stat().st_mtime,
+                }
+            return {
+                "state": self.state,
+                "stage": self.stage,
+                "percent": round(self.percent, 1),
+                "elapsed": round(elapsed, 1),
+                "eta": round(eta, 1) if eta is not None else None,
+                "preview_only": self.preview_only,
+                "scene": {
+                    "index": self.scene_index,
+                    "total": self.scene_total,
+                    "frame": self.frame,
+                    "frames": self.frames,
+                },
+                "output": output,
+                "manifest": manifest,
+                "stills": stills,
+                "logs": logs,
+                "log_next": next_idx,
+                "config": self.config_used,
+            }
+
+    def _manifest(self) -> dict | None:
+        if not self.output_path:
+            return None
+        path = self.output_path.with_suffix(".manifest.json")
+        if not path.exists():
+            return None
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        data.pop("timeline", None)
+        for key in ("subtitles", "subtitle_cues", "thumbnail", "output", "voices"):
+            if data.get(key):
+                data[key] = Path(data[key]).name
+        return data
+
+    def _stills(self) -> list[dict]:
+        if not self.workdir:
+            return []
+        folder = self.workdir / "stills"
+        if not folder.is_dir():
+            return []
+        rows = []
+        for file in sorted(folder.glob("*.png")):
+            rel = file.relative_to(BASE_DIR).as_posix()
+            rows.append({"name": file.stem, "url": f"/files/{rel}"})
+        return rows
+
+    # -- start/stop --------------------------------------------------------
+    def start(self, payload: dict) -> tuple[bool, str]:
+        source = payload.get("source", "idea")
+        language = payload.get("language", "en")
+        if language not in ("en", "hi", "hinglish"):
+            language = "en"
+        idea = (payload.get("idea") or "").strip()
+        script = (payload.get("script") or "").strip()
+        storyboard = (payload.get("storyboard") or "").strip()
+        if source == "idea" and not idea:
+            return False, "Write a story idea first."
+        if source == "script" and not script:
+            return False, "Paste a script first."
+        if source == "storyboard" and not storyboard:
+            return False, "Choose a saved storyboard."
+        preview_only = bool(payload.get("preview_only"))
+        name = _slugify(payload.get("output_name") or "dashboard_story")
+        output_path = (config.OUTPUT_DIR / f"{name}.mp4").resolve()
+        workdir = (config.OUTPUT_DIR / f"{name}_work").resolve()
+
+        cmd = [sys.executable, str(BASE_DIR / "main.py")]
+        if source == "storyboard":
+            story_path = (BASE_DIR / storyboard).resolve()
+            if not story_path.is_file():
+                return False, f"Storyboard not found: {storyboard}"
+            cmd += ["--storyboard", str(story_path)]
+        elif source == "script":
+            cmd += ["--script", script, "--lang", language]
+        else:
+            cmd += ["--idea", idea, "--lang", language]
+
+        if source != "storyboard":
+            if payload.get("no_llm") or not payload.get("auto_script", True):
+                cmd.append("--no-llm")
+            scenes = payload.get("scenes")
+            if scenes:
+                cmd += ["--scenes", str(int(scenes))]
+            target = payload.get("target_seconds")
+            if target:
+                cmd += ["--target-seconds", str(float(target))]
+            cast = payload.get("cast") or []
+            if cast:
+                cmd += ["--cast", ",".join(cast)]
+            style = (payload.get("style") or "").strip()
+            if style:
+                cmd += ["--style", style]
+
+        if not payload.get("captions", True):
+            cmd.append("--no-subtitles")
+        if not payload.get("ai_backgrounds", True):
+            cmd.append("--no-ai-backgrounds")
+        if not payload.get("use_xtts", True):
+            cmd.append("--no-xtts")
+        if payload.get("force"):
+            cmd.append("--force")
+        if payload.get("storytime"):
+            cmd.append("--storytime")
+        if payload.get("narrate", True) is False:
+            cmd.append("--no-narration")
+        encoder = payload.get("encoder")
+        if encoder and encoder != "auto":
+            cmd += ["--encoder", encoder]
+        if preview_only:
+            cmd.append("--preview-only")
+        else:
+            cmd.append("--stills")
+        cmd += ["--output", str(output_path), "--workdir", str(workdir)]
+
+        voices = payload.get("voices") or {}
+        narrator = str(payload.get("narrator") or "").strip()
+        narrator_voice = str(payload.get("narrator_voice") or "").strip()
+        if narrator_voice:
+            # A voice picked from the library is not a rig: give the virtual
+            # "narrator" character that voice, then point --narrator at it.
+            from src.voice_catalog import find as find_voice
+            from src.voice_catalog import profile_for as voice_profile
+
+            entry = find_voice(narrator_voice)
+            if entry is not None:
+                voices = dict(voices)
+                profile = voice_profile(entry)
+                speed = payload.get("narrator_speed")
+                if speed not in (None, ""):
+                    try:
+                        profile["speed"] = min(1.4, max(0.6, float(speed)))
+                    except (TypeError, ValueError):
+                        pass
+                voices["narrator"] = profile
+                narrator = "narrator"
+        if narrator:
+            cmd += ["--narrator", narrator]
+        voice_file = None
+        if voices:
+            cleaned = {}
+            for char, values in voices.items():
+                if not isinstance(values, dict):
+                    continue
+                entry = {}
+                for key in (
+                    "voice_en",
+                    "voice_hi",
+                    "xtts_speaker",
+                    "xtts_speaker_wav",
+                    "voice_engine",
+                    "engine_override",
+                ):
+                    voice = values.get(key)
+                    if isinstance(voice, str) and voice:
+                        entry[key] = voice
+                for key in ("speed", "pitch"):
+                    if values.get(key) not in (None, ""):
+                        entry[key] = float(values[key])
+                if entry:
+                    cleaned[char] = entry
+            if cleaned:
+                config_dir = config.OUTPUT_DIR / "dashboard"
+                config_dir.mkdir(parents=True, exist_ok=True)
+                voice_file = config_dir / f"voices_{int(time.time())}.json"
+                voice_file.write_text(json.dumps(cleaned, indent=2), encoding="utf-8")
+                cmd += ["--voices-file", str(voice_file)]
+
+        with self.lock:
+            if self.state in ("running", "stopping"):
+                return False, "A job is already running."
+            if not preview_only:
+                output_path.parent.mkdir(parents=True, exist_ok=True)
+            workdir.mkdir(parents=True, exist_ok=True)
+            self.state = "running"
+            self.stage = "Starting"
+            self.percent = 1.0
+            self.started_at = time.time()
+            self.ended_at = None
+            self.scene_total = 0
+            self.scene_index = 0
+            self.frame = 0
+            self.frames = 0
+            self.preview_only = preview_only
+            self.output_path = output_path
+            self.workdir = workdir
+            self.config_used = {
+                "source": source,
+                "language": language,
+                "scenes": payload.get("scenes"),
+                "target_seconds": payload.get("target_seconds"),
+                "cast": payload.get("cast"),
+                "captions": payload.get("captions", True),
+                "preview_only": preview_only,
+            }
+            self._stop_requested = False
+            self._lines.clear()
+            self._next_idx = 0
+            env = os.environ.copy()
+            env["PYTHONUNBUFFERED"] = "1"
+            # Force UTF-8 on the pipe so Devanagari titles and "·" survive.
+            env["PYTHONIOENCODING"] = "utf-8"
+            flags = 0
+            if os.name == "nt":
+                flags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
+            try:
+                self.proc = subprocess.Popen(
+                    cmd,
+                    cwd=str(BASE_DIR),
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    stdin=subprocess.DEVNULL,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    bufsize=1,
+                    env=env,
+                    creationflags=flags,
+                )
+            except OSError as exc:
+                self.state = "error"
+                self.stage = f"Could not start: {exc}"
+                return False, str(exc)
+            self.log_line("$ " + " ".join(cmd), "COMMAND")
+            threading.Thread(target=self._reader, args=(self.proc,), daemon=True).start()
+        return True, (
+            f"Started preview for {output_path.name}"
+            if preview_only
+            else f"Started {output_path.name}"
+        )
+
+    def _reader(self, proc: subprocess.Popen) -> None:
+        try:
+            if proc.stdout is not None:
+                for line in proc.stdout:
+                    text = line.rstrip("\r\n")
+                    if text:
+                        self.feed(text)
+        finally:
+            code = proc.wait()
+            with self.lock:
+                self.proc = None
+                self.ended_at = time.time()
+                if self._stop_requested:
+                    self.state = "stopped"
+                    self.stage = "Stopped"
+                elif code == 0:
+                    self.state = "done"
+                    self.percent = 100.0
+                    self.stage = "Finished"
+                else:
+                    self.state = "error"
+                    self.stage = f"Failed (exit {code})"
+                self.log_line(self.stage, "INFO" if code == 0 or self._stop_requested else "ERROR")
+
+    def stop(self) -> tuple[bool, str]:
+        with self.lock:
+            if self.state not in ("running", "stopping") or self.proc is None:
+                return False, "Nothing is running."
+            self._stop_requested = True
+            self.state = "stopping"
+            self.stage = "Stopping"
+            pid = self.proc.pid
+        if os.name == "nt":
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(pid)],
+                capture_output=True,
+                text=True,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        else:
+            try:
+                self.proc.terminate()
+            except OSError:
+                pass
+        return True, "Stopping job"
+
+
+JOB = Job()
+
+
+# ---------------------------------------------------------------------------
+# Process / disk maintenance
+# ---------------------------------------------------------------------------
+# A process belongs to the pipeline when its command line mentions the project
+# folder or one of the resident workers.  ComfyUI lives outside the project, so
+# it gets its own marker.
+PROCESS_MARKERS = (
+    "cartoon-story-pipeline",
+    "xtts_worker.py",
+    "chatterbox_worker.py",
+    "comfyui",
+)
+
+
+def _list_processes() -> list[dict]:
+    """Return Windows processes (pid, parent, name, command line)."""
+    if os.name != "nt":
+        return []
+    script = (
+        "[Console]::OutputEncoding=[Text.Encoding]::UTF8; "
+        "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine } | "
+        "Select-Object ProcessId,ParentProcessId,Name,CommandLine | "
+        "ConvertTo-Json -Compress -Depth 3"
+    )
+    try:
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=25,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return []
+    raw = (proc.stdout or "").strip()
+    if not raw:
+        return []
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return []
+    if isinstance(data, dict):
+        data = [data]
+    return [row for row in data if isinstance(row, dict)] if isinstance(data, list) else []
+
+
+def _kill_pipeline_processes() -> dict:
+    """Force-stop the render job, ComfyUI and both TTS workers."""
+    own = os.getpid()
+    rows = _list_processes()
+    by_pid: dict[int, dict] = {}
+    for row in rows:
+        try:
+            by_pid[int(row.get("ProcessId") or 0)] = row
+        except (TypeError, ValueError):
+            continue
+
+    # Never kill this dashboard or any process that launched it (the terminal).
+    protected: set[int] = set()
+    pid = own
+    while pid and pid not in protected:
+        protected.add(pid)
+        parent = by_pid.get(pid)
+        pid = int(parent.get("ParentProcessId") or 0) if parent else 0
+
+    targets: list[int] = []
+    for pid, row in by_pid.items():
+        if pid in protected:
+            continue
+        command = str(row.get("CommandLine") or "").lower()
+        if any(marker in command for marker in PROCESS_MARKERS):
+            targets.append(pid)
+
+    with JOB.lock:
+        job_pid = JOB.proc.pid if JOB.proc is not None else None
+    if job_pid and job_pid not in protected and job_pid not in targets:
+        targets.append(job_pid)
+
+    killed = 0
+    for pid in targets:
+        try:
+            result = subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(pid)],
+                capture_output=True,
+                text=True,
+                timeout=15,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            if result.returncode == 0:
+                killed += 1
+        except (OSError, subprocess.SubprocessError):
+            continue
+
+    with JOB.lock:
+        if JOB.state in ("running", "starting", "stopping"):
+            JOB._stop_requested = True
+            JOB.state = "stopped"
+            JOB.stage = "Killed"
+            JOB.ended_at = time.time()
+
+    message = f"Stopped {killed} process(es)." if killed else "No pipeline processes were running."
+    return {"ok": True, "message": message, "killed": killed}
+
+
+def _tree_size(path: Path) -> int:
+    if path.is_file():
+        try:
+            return path.stat().st_size
+        except OSError:
+            return 0
+    total = 0
+    for root, _dirs, files in os.walk(path):
+        for name in files:
+            try:
+                total += os.path.getsize(os.path.join(root, name))
+            except OSError:
+                pass
+    return total
+
+
+def _cleanup_generated() -> dict:
+    """Delete workdirs, dashboard scratch files and ComfyUI images/videos."""
+    with JOB.lock:
+        busy = JOB.state in ("running", "starting", "stopping")
+    if busy:
+        return {"ok": False, "message": "Stop the running render before deleting its files."}
+
+    targets: list[Path] = []
+    if config.OUTPUT_DIR.is_dir():
+        for child in sorted(config.OUTPUT_DIR.iterdir()):
+            if child.is_dir() and (child.name.endswith("_work") or child.name == "dashboard"):
+                targets.append(child)
+
+    comfy_dir = getattr(config, "COMFYUI_DIR", None)
+    if comfy_dir:
+        comfy_output = Path(comfy_dir) / "output"
+        if comfy_output.is_dir():
+            targets.extend(sorted(comfy_output.iterdir()))
+
+    freed = 0
+    removed = 0
+    failures: list[str] = []
+    for target in targets:
+        try:
+            size = _tree_size(target)
+            if target.is_dir():
+                shutil.rmtree(target)
+            else:
+                target.unlink()
+            freed += size
+            removed += 1
+        except OSError as exc:
+            failures.append(f"{target.name}: {exc}")
+
+    message = f"Removed {removed} item(s), freed {freed / 1e6:.1f} MB."
+    if failures:
+        message += f" {len(failures)} item(s) could not be removed."
+    return {
+        "ok": not failures,
+        "message": message,
+        "freed_bytes": freed,
+        "removed": removed,
+        "failures": failures[:5],
+    }
+
+
+# ---------------------------------------------------------------------------
+# Voice studio + story ideas
+# ---------------------------------------------------------------------------
+PREVIEW_LOCK = threading.Lock()
+
+
+def _file_url(path: Path) -> str:
+    rel = path.resolve().relative_to(config.BASE_DIR.resolve()).as_posix()
+    return "/files/" + rel
+
+
+def _voice_preview(payload: dict) -> dict:
+    """Synthesize (once) and return a short sample for a catalog voice."""
+    from src.voice_catalog import PREVIEW_DIR, SAMPLE_TEXT, find, profile_for
+    from src.voice_engine import VoiceEngine
+
+    with JOB.lock:
+        if JOB.state in ("running", "starting", "stopping"):
+            return {"ok": False, "message": "Finish the running render before previewing voices."}
+
+    entry = find(str(payload.get("voice_id") or "").strip())
+    if entry is None:
+        return {"ok": False, "message": "Unknown voice."}
+    language = str(payload.get("language") or entry.get("language") or "hi")
+    if language not in SAMPLE_TEXT:
+        language = "hi"
+
+    path = PREVIEW_DIR / (f"{entry['id']}.wav" if language == "hi" else f"{entry['id']}-{language}.wav")
+    if path.is_file() and path.stat().st_size > 1000:
+        return {"ok": True, "url": f"{_file_url(path)}?v={int(path.stat().st_mtime)}", "cached": True, "voice": entry}
+
+    with PREVIEW_LOCK:
+        if path.is_file() and path.stat().st_size > 1000:
+            return {"ok": True, "url": f"{_file_url(path)}?v={int(path.stat().st_mtime)}", "cached": True, "voice": entry}
+        path.parent.mkdir(parents=True, exist_ok=True)
+        engine = VoiceEngine()
+        try:
+            line = engine.synthesize(
+                SAMPLE_TEXT[language],
+                profile_for(entry),
+                path,
+                language=language,
+            )
+        finally:
+            engine.close()
+    return {
+        "ok": True,
+        "url": f"{_file_url(path)}?v={int(path.stat().st_mtime)}",
+        "cached": False,
+        "duration": line.duration,
+        "voice": entry,
+    }
+
+
+def _voice_upload(query: dict, body: bytes) -> dict:
+    """Store a user's reference WAV and add it to the voice catalog."""
+    import soundfile as sf
+
+    from src.voice_catalog import UPLOAD_DIR, save_upload, slugify
+
+    name = str((query.get("name") or ["My voice"])[0]).strip()[:40] or "My voice"
+    gender = str((query.get("gender") or ["female"])[0])
+    age = str((query.get("age") or ["young"])[0])
+    language = str((query.get("language") or ["hi"])[0])
+
+    if not body:
+        return {"ok": False, "message": "No audio received."}
+    if not body[:4] == b"RIFF":
+        return {"ok": False, "message": "Please choose a WAV file (10–30 s of clean speech)."}
+    if len(body) < 40_000:
+        return {"ok": False, "message": "That clip is too short. Record 10–30 seconds."}
+    if len(body) > 30_000_000:
+        return {"ok": False, "message": "File is too large (maximum 30 MB)."}
+
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    slug = slugify(name)
+    raw = UPLOAD_DIR / f"_{slug}_raw.wav"
+    target = UPLOAD_DIR / f"{slug}.wav"
+    raw.write_bytes(body)
+    try:
+        info = sf.info(str(raw))
+        if info.duration < 4:
+            return {"ok": False, "message": "That clip is under 4 seconds. Use 10–30 seconds."}
+        if info.duration > 90:
+            return {"ok": False, "message": "That clip is over 90 seconds. Use 10–30 seconds."}
+        proc = subprocess.run(
+            [
+                config.FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
+                "-i", str(raw), "-ar", "24000", "-ac", "1",
+                "-c:a", "pcm_s16le", str(target),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        if proc.returncode != 0 or not target.is_file():
+            return {"ok": False, "message": "Could not read that WAV. Try a normal PCM recording."}
+        entry = save_upload(name, target.read_bytes(), gender, age, language)
+    finally:
+        raw.unlink(missing_ok=True)
+
+    return {"ok": True, "voice": entry, "message": f"“{entry['label']}” added to your voice library."}
+
+
+def _suggest_ideas(payload: dict) -> dict:
+    from src import story_ideas
+
+    language = str(payload.get("language") or "en")
+    if language not in ("en", "hi", "hinglish"):
+        language = "en"
+    return story_ideas.suggest(
+        language,
+        use_llm=bool(payload.get("use_llm", True)),
+        model=payload.get("model") or None,
+    )
+
+
+def _meta() -> dict:
+    characters = []
+    for name in config.available_characters():
+        profile = config.character_profile(name)
+        characters.append(
+            {
+                "name": name,
+                "display_name": profile.get("display_name", name),
+                "accent": profile.get("accent", "#F2C14E"),
+                "voice_en": profile.get("voice_en", "am_onyx"),
+                "voice_hi": profile.get("voice_hi", "hm_omega"),
+                "xtts_speaker": profile.get("xtts_speaker", ""),
+                "xtts_speaker_wav": profile.get("xtts_speaker_wav", ""),
+                "voice_engine": profile.get("voice_engine", "auto"),
+                "engine_override": profile.get("engine_override", ""),
+                "speed": float(profile.get("speed", 1.0)),
+                "pitch": float(profile.get("pitch", 1.0)),
+                "description": profile.get("description", ""),
+            }
+        )
+    storyboards = []
+    if config.STORIES_DIR.is_dir():
+        for file in sorted(config.STORIES_DIR.glob("*.json")):
+            storyboards.append(file.relative_to(BASE_DIR).as_posix())
+    try:
+        from src.voice_catalog import catalog as voice_catalog
+
+        catalog = voice_catalog()
+    except Exception:  # noqa: BLE001
+        catalog = []
+    try:
+        from src import story_ideas
+
+        ideas = {
+            "hi": story_ideas.curated("hi"),
+            "en": story_ideas.curated("en"),
+            "hinglish": story_ideas.curated("hinglish"),
+        }
+    except Exception:  # noqa: BLE001
+        ideas = {"hi": [], "en": [], "hinglish": []}
+    return {
+        "characters": characters,
+        "backgrounds": [Path(b).stem for b in config.available_backgrounds()],
+        "voices": _voicelist(),
+        "xtts_voices": _xtts_voicelist(),
+        "xtts_custom": _custom_xtts_voices(),
+        "voice_catalog": catalog,
+        "ideas": ideas,
+        "models": _ollama_models(),
+        "llm": {
+            "provider": config.STORY_PROVIDER,
+            "gemini": bool(config.GEMINI_API_KEY),
+            "model": (
+                config.GEMINI_MODEL
+                if config.GEMINI_API_KEY and config.STORY_PROVIDER != "ollama"
+                else ""
+            ),
+        },
+        "storyboards": storyboards,
+        "video": {
+            "width": config.VIDEO_WIDTH,
+            "height": config.VIDEO_HEIGHT,
+            "fps": config.FPS,
+            "transition": config.TRANSITION_SECONDS,
+        },
+        "encoders": ["auto", "h264_nvenc", "h264_amf", "h264_qsv", "libx264"],
+    }
+
+
+def _draft_script(payload: dict) -> dict:
+    """Ask the local LLM for a storyboard and flatten it into editable script text."""
+    from src.story_planner import plan_story
+
+    idea = (payload.get("idea") or "").strip()
+    if not idea:
+        raise ValueError("Write a story idea first.")
+    language = payload.get("language", "en")
+    if language not in ("en", "hi", "hinglish"):
+        language = "en"
+    cast = [name for name in (payload.get("cast") or []) if name] or None
+    storyboard = plan_story(
+        idea,
+        language,
+        use_llm=True,
+        model=payload.get("model") or None,
+        scene_count=payload.get("scenes"),
+        target_seconds=payload.get("target_seconds"),
+        cast=cast,
+        style=(payload.get("style") or "").strip() or None,
+    )
+
+    labels = {
+        name: config.character_profile(name).get("display_name", name)
+        for name in config.available_characters()
+    }
+    lines = [storyboard.title or "Untitled story", ""]
+    for index, scene in enumerate(storyboard.scenes, start=1):
+        lines.append(f"SCENE {index} - {scene.background}")
+        for turn in scene.dialogue_turns:
+            speaker = labels.get(turn.speaker, turn.speaker)
+            lines.append(f"{speaker.upper()}: {turn.text}")
+        lines.append("")
+    return {
+        "ok": True,
+        "title": storyboard.title,
+        "language": storyboard.language,
+        "scenes": len(storyboard.scenes),
+        "script": "\n".join(lines).strip() + "\n",
+    }
+
+
+def _cast_draft(payload: dict) -> dict:
+    """Write the storyboard now, return its cast so voices can be chosen first."""
+    if JOB.state in ("running", "stopping"):
+        return {"ok": False, "message": "A video is rendering. Show the cast when it finishes."}
+
+    from src.cast_manager import prepare_cast
+    from src.story_planner import load_storyboard, plan_story
+    from src.utils import save_json
+
+    source = payload.get("source", "idea")
+    language = payload.get("language", "en")
+    if language not in ("en", "hi", "hinglish"):
+        language = "en"
+    idea = (payload.get("idea") or "").strip()
+    script = (payload.get("script") or "").strip()
+    storyboard = (payload.get("storyboard") or "").strip()
+
+    board_path = None
+    if source == "storyboard":
+        if not storyboard:
+            return {"ok": False, "message": "Choose a saved storyboard first."}
+        board_path = (BASE_DIR / storyboard).resolve()
+        if not board_path.is_file():
+            return {"ok": False, "message": f"Storyboard not found: {storyboard}"}
+        board = load_storyboard(board_path, language=None)
+    else:
+        text = script if source == "script" else idea
+        if not text:
+            return {
+                "ok": False,
+                "message": "Write a story idea first." if source == "idea" else "Paste a script first.",
+            }
+        cast = [] if payload.get("auto_cast", True) else (payload.get("cast") or [])
+        board = plan_story(
+            text,
+            language,
+            is_script=source == "script",
+            use_llm=not (payload.get("no_llm") or not payload.get("auto_script", True)),
+            model=payload.get("model") or None,
+            scene_count=payload.get("scenes") or None,
+            target_seconds=payload.get("target_seconds") or None,
+            cast=cast or None,
+            style=(payload.get("style") or "").strip() or None,
+        )
+
+    # Draw any invented character and assign a distinct voice now, so the
+    # dashboard can show (and preview) the real cast before rendering.
+    try:
+        info = prepare_cast(board, create_rigs=True)
+    except Exception as exc:  # noqa: BLE001
+        info = {"created": [], "reused": [], "voices": {}}
+        print(f"cast draft: {exc}", file=sys.stderr)
+
+    if not board.cast:
+        return {
+            "ok": False,
+            "message": "This storyboard has no cast yet. Add characters or start from an idea.",
+        }
+
+    slug = _slugify(board_path.stem if board_path is not None else (board.title or "cast"))
+    folder = config.OUTPUT_DIR / "drafts"
+    folder.mkdir(parents=True, exist_ok=True)
+    out_path = folder / f"{slug}_{int(time.time())}.json"
+    save_json(out_path, board.model_dump())
+
+    cast_rows = []
+    for member in board.cast:
+        profile = board.characters.get(member.name)
+        if hasattr(profile, "model_dump"):
+            profile = profile.model_dump()
+        profile = profile or {}
+        cast_rows.append(
+            {
+                "name": member.name,
+                "display_name": member.display_name
+                or profile.get("display_name")
+                or member.name.replace("_", " ").title(),
+                "description": member.description or profile.get("description", ""),
+                "gender": member.gender or profile.get("gender", ""),
+                "age": member.age or profile.get("age", ""),
+                "voice_en": profile.get("voice_en", ""),
+                "voice_hi": profile.get("voice_hi", ""),
+                "xtts_speaker": profile.get("xtts_speaker", ""),
+                "xtts_speaker_wav": profile.get("xtts_speaker_wav", ""),
+                "voice_engine": profile.get("voice_engine", "auto"),
+                "engine_override": profile.get("engine_override", ""),
+                "speed": profile.get("speed", 1.0),
+                "pitch": profile.get("pitch", 1.0),
+                "accent": profile.get("accent", "#E8A33D"),
+            }
+        )
+
+    # A saved storyboard often ships with a companion voice file (the pilot
+    # does). Show those picks instead of the rig defaults so the dashboard
+    # starts from the same voices the finished video used.
+    if board_path is not None:
+        companion = board_path.with_name(f"{board_path.stem}_voices.json")
+        if companion.is_file():
+            try:
+                overrides = json.loads(companion.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                overrides = {}
+            if isinstance(overrides, dict):
+                for row in cast_rows:
+                    values = overrides.get(row["name"])
+                    if not isinstance(values, dict):
+                        continue
+                    for key in (
+                        "xtts_speaker",
+                        "xtts_speaker_wav",
+                        "voice_engine",
+                        "engine_override",
+                    ):
+                        if values.get(key):
+                            row[key] = values[key]
+                    for key in ("speed", "pitch"):
+                        if values.get(key) not in (None, ""):
+                            try:
+                                row[key] = float(values[key])
+                            except (TypeError, ValueError):
+                                pass
+
+    narrator = (board.narrator or "").strip()
+    if not narrator:
+        speakers: list[str] = []
+        for scene in board.scenes:
+            for turn in scene.dialogue_turns:
+                if turn.speaker not in speakers:
+                    speakers.append(turn.speaker)
+        for name in speakers:
+            if str(config.character_profile(name).get("gender", "")).lower() == "female":
+                narrator = name
+                break
+        if not narrator and speakers:
+            narrator = speakers[0]
+
+    return {
+        "ok": True,
+        "storyboard": out_path.relative_to(BASE_DIR).as_posix(),
+        "title": board.title,
+        "language": board.language,
+        "output_name": slug,
+        "narrator": narrator,
+        "cast": cast_rows,
+        "scenes": [
+            {
+                "scene_id": scene.scene_id,
+                "setting": scene.setting,
+                "mood": scene.mood,
+                "narration": list(scene.narration),
+                "lines": len(scene.dialogue_turns),
+            }
+            for scene in board.scenes
+        ],
+        "created": info.get("created", []),
+    }
+
+
+def _create_cast(payload: dict) -> dict:
+    """Draw new puppet rigs from a count + optional one-line descriptions."""
+    from src.character_factory import auto_cast
+
+    descriptions = payload.get("descriptions") or []
+    if isinstance(descriptions, str):
+        descriptions = descriptions.splitlines()
+    descriptions = [str(item).strip() for item in descriptions if str(item).strip()]
+    try:
+        count = int(payload.get("count") or len(descriptions) or 1)
+    except (TypeError, ValueError):
+        count = len(descriptions) or 1
+    created = auto_cast(
+        count=count,
+        descriptions=descriptions,
+        force=bool(payload.get("force")),
+    )
+    return {
+        "ok": True,
+        "created": created,
+        "characters": len(config.available_characters()),
+    }
+
+
+def _resolve_public_file(rel: str) -> Path | None:
+    rel = unquote(rel).replace("\\", "/").lstrip("/")
+    candidate = (BASE_DIR / rel).resolve()
+    roots = [config.OUTPUT_DIR.resolve()]
+    if config.STORIES_DIR.is_dir():
+        roots.append(config.STORIES_DIR.resolve())
+    if any(candidate == root or root in candidate.parents for root in roots):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "CartoonDashboard/1.0"
+
+    def log_message(self, fmt: str, *args) -> None:  # noqa: A003
+        if args and str(args[0]).startswith(("4", "5")):
+            sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+
+    # -- helpers -----------------------------------------------------------
+    def _json(self, payload: dict, status: int = 200) -> None:
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _body(self) -> dict:
+        length = int(self.headers.get("Content-Length") or 0)
+        if length <= 0:
+            return {}
+        raw = self.rfile.read(length)
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except ValueError:
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def _body_bytes(self) -> bytes:
+        length = int(self.headers.get("Content-Length") or 0)
+        if length <= 0:
+            return b""
+        return self.rfile.read(length)
+
+    # -- routes ------------------------------------------------------------
+    def do_GET(self) -> None:  # noqa: N802
+        parsed = urlparse(self.path)
+        path = parsed.path
+        if path in ("/", "/index.html"):
+            if not TEMPLATE.exists():
+                self.send_error(500, "dashboard.html missing")
+                return
+            body = TEMPLATE.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if path == "/api/status":
+            query = parse_qs(parsed.query)
+            try:
+                since = int((query.get("since") or ["0"])[0])
+            except ValueError:
+                since = 0
+            self._json(JOB.status(since))
+            return
+        if path == "/api/meta":
+            self._json(_meta())
+            return
+        if path == "/api/voices":
+            try:
+                from src.voice_catalog import catalog
+
+                self._json({"ok": True, "voices": catalog()})
+            except Exception as exc:  # noqa: BLE001
+                self._json({"ok": False, "message": str(exc), "voices": []}, 503)
+            return
+        if path.startswith("/files/"):
+            file = _resolve_public_file(path[len("/files/") :])
+            if file is None:
+                self.send_error(404, "Not found")
+                return
+            self._send_file(file)
+            return
+        self.send_error(404, "Not found")
+
+    def do_POST(self) -> None:  # noqa: N802
+        path = urlparse(self.path).path
+        if path == "/api/start":
+            ok, message = JOB.start(self._body())
+            self._json({"ok": ok, "message": message}, 200 if ok else 409)
+            return
+        if path == "/api/stop":
+            ok, message = JOB.stop()
+            self._json({"ok": ok, "message": message}, 200 if ok else 409)
+            return
+        if path == "/api/kill-all":
+            result = _kill_pipeline_processes()
+            self._json(result, 200 if result.get("ok") else 409)
+            return
+        if path == "/api/cleanup":
+            result = _cleanup_generated()
+            self._json(result, 200 if result.get("ok") else 409)
+            return
+        if path == "/api/ideas":
+            try:
+                self._json(_suggest_ideas(self._body()))
+            except Exception as exc:  # noqa: BLE001
+                self._json({"ok": False, "message": str(exc)}, 503)
+            return
+        if path == "/api/voice-preview":
+            try:
+                result = _voice_preview(self._body())
+            except Exception as exc:  # noqa: BLE001
+                result = {"ok": False, "message": f"Preview failed: {exc}"}
+            self._json(result, 200 if result.get("ok") else 409)
+            return
+        if path == "/api/voice-upload":
+            try:
+                query = parse_qs(urlparse(self.path).query)
+                result = _voice_upload(query, self._body_bytes())
+            except Exception as exc:  # noqa: BLE001
+                result = {"ok": False, "message": f"Upload failed: {exc}"}
+            self._json(result, 200 if result.get("ok") else 400)
+            return
+        if path == "/api/draft":
+            try:
+                self._json(_draft_script(self._body()))
+            except Exception as exc:  # noqa: BLE001
+                self._json({"ok": False, "message": str(exc)}, 503)
+            return
+        if path == "/api/cast-draft":
+            try:
+                self._json(_cast_draft(self._body()))
+            except Exception as exc:  # noqa: BLE001
+                self._json({"ok": False, "message": str(exc)}, 503)
+            return
+        if path == "/api/cast":
+            try:
+                self._json(_create_cast(self._body()))
+            except Exception as exc:  # noqa: BLE001
+                self._json({"ok": False, "message": str(exc)}, 400)
+            return
+        self.send_error(404, "Not found")
+
+    def do_HEAD(self) -> None:  # noqa: N802
+        path = urlparse(self.path).path
+        if path.startswith("/files/"):
+            file = _resolve_public_file(path[len("/files/") :])
+            if file is None:
+                self.send_error(404, "Not found")
+                return
+            self._send_file(file, head_only=True)
+            return
+        self.send_error(404, "Not found")
+
+    def _send_file(self, file: Path, head_only: bool = False) -> None:
+        size = file.stat().st_size
+        ctype = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
+        if file.suffix.lower() in (".mp4", ".webm"):
+            ctype = f"video/{file.suffix.lower().lstrip('.')}"
+        range_header = self.headers.get("Range")
+        start, end, status = 0, size - 1, 200
+        if range_header and range_header.startswith("bytes="):
+            raw = range_header[6:]
+            first, _, last = raw.partition("-")
+            try:
+                if first:
+                    start = int(first)
+                if last:
+                    end = min(int(last), size - 1)
+                if start < 0 or start > end or start >= size:
+                    raise ValueError
+                status = 206
+            except ValueError:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.end_headers()
+                return
+        length = end - start + 1
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(length))
+        self.send_header("Accept-Ranges", "bytes")
+        if status == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.end_headers()
+        if head_only:
+            return
+        try:
+            with file.open("rb") as handle:
+                handle.seek(start)
+                remaining = length
+                while remaining > 0:
+                    chunk = handle.read(min(256 * 1024, remaining))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Local dashboard for the story pipeline")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--open", action="store_true", help="Open the browser on start")
+    args = parser.parse_args(argv)
+
+    if not (BASE_DIR / "main.py").exists():
+        print("main.py not found; run this from the project root.")
+        return 2
+
+    server = ThreadingHTTPServer((args.host, args.port), Handler)
+    url = f"http://{args.host}:{args.port}/"
+    print(f"Cartoon story dashboard: {url}")
+    print("Press Ctrl+C to stop the server.")
+    if args.open:
+        threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nShutting down")
+    finally:
+        if JOB.state in ("running", "stopping"):
+            JOB.stop()
+        server.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

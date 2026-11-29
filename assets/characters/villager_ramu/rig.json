@@ -1,0 +1,72 @@
+{
+  "name": "villager_ramu",
+  "display_name": "Ramu",
+  "display_hi": "रामू",
+  "canvas": [
+    900,
+    1350
+  ],
+  "head_anchor": [
+    210,
+    96
+  ],
+  "head_size": [
+    480,
+    480
+  ],
+  "center_x": 450,
+  "foot_y": 1325,
+  "visible_top": 40,
+  "body": "body.png",
+  "head": "head.png",
+  "eyes": {
+    "open": "eyes_open.png",
+    "closed": "eyes_closed.png"
+  },
+  "mouths": {
+    "A": "mouth_A.png",
+    "B": "mouth_B.png",
+    "C": "mouth_C.png",
+    "D": "mouth_D.png",
+    "E": "mouth_E.png",
+    "F": "mouth_F.png",
+    "G": "mouth_G.png",
+    "H": "mouth_H.png",
+    "X": "mouth_X.png"
+  },
+  "arms": {
+    "left": {
+      "idle": "arm_left_idle.png",
+      "wave": "arm_left_wave.png",
+      "point": "arm_left_point.png",
+      "explain": "arm_left_explain.png"
+    },
+    "right": {
+      "idle": "arm_right_idle.png",
+      "wave": "arm_right_wave.png",
+      "point": "arm_right_point.png",
+      "explain": "arm_right_explain.png"
+    }
+  },
+  "voice": {
+    "en": "am_adam",
+    "hi": "hm_psi",
+    "xtts_speaker": "Ludvig Milivoj",
+    "xtts_speaker_wav": "",
+    "engine": "xtts",
+    "speed": 1.023,
+    "pitch": 1.057,
+    "gender": "male",
+    "age": "young"
+  },
+  "accent": "#E4695F",
+  "palette": {
+    "skin": "#B97843",
+    "kurta": "#E8A33D",
+    "dhoti": "#F4E6C8",
+    "turban": "#2E7D6B",
+    "sash": "#7A2E2E"
+  },
+  "gender": "male",
+  "age": "young"
+}

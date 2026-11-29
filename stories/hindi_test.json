@@ -1,0 +1,82 @@
+{
+  "title": "बरगद के नीचे सीख",
+  "language": "hi",
+  "style": "flat 2D vector cartoon, warm Indian village palette",
+  "characters": {},
+  "scenes": [
+    {
+      "scene_id": "scene_01",
+      "background": "village_banyan_tree",
+      "camera_motion": "slow_zoom_in",
+      "characters_on_stage": [
+        {
+          "name": "elder_man",
+          "x_pos": 0.3,
+          "y_pos": 0.92,
+          "scale": 0.95,
+          "facing": "right"
+        },
+        {
+          "name": "villager_ramu",
+          "x_pos": 0.68,
+          "y_pos": 0.92,
+          "scale": 1.0,
+          "facing": "left"
+        }
+      ],
+      "dialogue_turns": [
+        {
+          "speaker": "elder_man",
+          "text": "रामू, बरगद का पेड़ सिर्फ़ छाया नहीं देता, वह धीरज भी सिखाता है।",
+          "emotion": "wise",
+          "gesture": "explain",
+          "pause_after": 0.45
+        },
+        {
+          "speaker": "villager_ramu",
+          "text": "तो आज मैं भी धीरज से काम लूँगा, बाबा।",
+          "emotion": "happy",
+          "gesture": "nod",
+          "pause_after": 0.45
+        }
+      ]
+    },
+    {
+      "scene_id": "scene_02",
+      "background": "village_huts_day",
+      "camera_motion": "pan_right",
+      "characters_on_stage": [
+        {
+          "name": "villager_shyam",
+          "x_pos": 0.34,
+          "y_pos": 0.92,
+          "scale": 1.0,
+          "facing": "right"
+        },
+        {
+          "name": "villager_ramu",
+          "x_pos": 0.68,
+          "y_pos": 0.92,
+          "scale": 1.0,
+          "facing": "left"
+        }
+      ],
+      "dialogue_turns": [
+        {
+          "speaker": "villager_shyam",
+          "text": "रामू भैया, बरगद की छाया में ही हमारी पंचायत होती आई है।",
+          "emotion": "excited",
+          "gesture": "wave",
+          "pause_after": 0.45
+        },
+        {
+          "speaker": "villager_ramu",
+          "text": "हाँ श्याम, अब मैं भी सब्र से काम करूँगा।",
+          "emotion": "happy",
+          "gesture": "nod",
+          "pause_after": 0.45
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,81 @@
+{
+  "name": "guard",
+  "display_name": "सुरवार गार्ड",
+  "display_hi": "पुलिस वाला",
+  "canvas": [
+    900,
+    1350
+  ],
+  "head_anchor": [
+    210,
+    96
+  ],
+  "head_size": [
+    480,
+    480
+  ],
+  "center_x": 450,
+  "foot_y": 1325,
+  "visible_top": 40,
+  "body": "body.png",
+  "head": "head.png",
+  "eyes": {
+    "open": "eyes_open.png",
+    "closed": "eyes_closed.png"
+  },
+  "mouths": {
+    "A": "mouth_A.png",
+    "B": "mouth_B.png",
+    "C": "mouth_C.png",
+    "D": "mouth_D.png",
+    "E": "mouth_E.png",
+    "F": "mouth_F.png",
+    "G": "mouth_G.png",
+    "H": "mouth_H.png",
+    "X": "mouth_X.png"
+  },
+  "arms": {
+    "left": {
+      "idle": "arm_left_idle.png",
+      "wave": "arm_left_wave.png",
+      "point": "arm_left_point.png",
+      "explain": "arm_left_explain.png"
+    },
+    "right": {
+      "idle": "arm_right_idle.png",
+      "wave": "arm_right_wave.png",
+      "point": "arm_right_point.png",
+      "explain": "arm_right_explain.png"
+    }
+  },
+  "voice": {
+    "en": "am_onyx",
+    "hi": "hm_omega",
+    "xtts_speaker": "Baldur Sanjin",
+    "engine": "xtts",
+    "speed": 0.901,
+    "pitch": 0.862,
+    "gender": "male",
+    "age": "elder"
+  },
+  "accent": "#67C48A",
+  "palette": {
+    "skin": "#8D5524",
+    "kurta": "#7B4FA0",
+    "dhoti": "#FBF7EC",
+    "turban": "#4A7C59",
+    "sash": "#8B3A2E"
+  },
+  "gender": "male",
+  "age": "elder",
+  "description": "A tall man in a black coat with silky hair",
+  "custom": true,
+  "traits": {
+    "age": "elder",
+    "beard": "elder",
+    "turban": "elder",
+    "voice": "am_fenrir",
+    "voice_hi": "hm_psi",
+    "pitch": 1.15
+  }
+}

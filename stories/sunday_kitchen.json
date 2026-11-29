@@ -1,0 +1,190 @@
+{
+  "title": "शादी का पहला रविवार",
+  "language": "hi",
+  "style": "warm small-town Indian family comedy, flat 2D vector cartoon, bright pastel palette, expressive faces",
+  "narrator": "anita_behen",
+  "cast": [
+    {
+      "name": "anita_behen",
+      "display_name": "अंजली",
+      "display_hi": "अंजली",
+      "description": "A sweet, over-confident new bride in a blue and green saree who cannot cook but believes she can",
+      "gender": "female",
+      "age": "young"
+    },
+    {
+      "name": "woman_sita",
+      "display_name": "कामिनी",
+      "display_hi": "कामिनी",
+      "description": "The sharp-tongued mother-in-law in a red saree, obsessed with the family's reputation",
+      "gender": "female",
+      "age": "middle"
+    },
+    {
+      "name": "viraj_kisan",
+      "display_name": "सौरभ",
+      "display_hi": "सौरभ",
+      "description": "The nervous husband in a mustard kurta, caught between his mother and his wife",
+      "gender": "male",
+      "age": "young"
+    },
+    {
+      "name": "dadaji_kaka",
+      "display_name": "वर्मा जी",
+      "display_hi": "वर्मा जी",
+      "description": "The dramatic father-in-law with a white beard, a food lover who fears every new dish",
+      "gender": "male",
+      "age": "elder"
+    }
+  ],
+  "scenes": [
+    {
+      "scene_id": "scene_01",
+      "background": "village_huts_day",
+      "setting": "A cosy small-town Indian living room on a Sunday morning, cream sofa, framed family photos, ceiling fan, sunlight through curtains, a low table with tea cups, flat 2D vector cartoon interior, no people",
+      "mood": "day",
+      "ambience": "birds",
+      "camera_motion": "slow_zoom_in",
+      "characters_on_stage": [
+        {"name": "woman_sita", "x_pos": 0.16, "y_pos": 0.92, "scale": 1.0, "facing": "right"},
+        {"name": "dadaji_kaka", "x_pos": 0.38, "y_pos": 0.92, "scale": 1.0, "facing": "right"},
+        {"name": "viraj_kisan", "x_pos": 0.60, "y_pos": 0.92, "scale": 1.0, "facing": "left"},
+        {"name": "anita_behen", "x_pos": 0.84, "y_pos": 0.92, "scale": 1.0, "facing": "left"}
+      ],
+      "narration": [
+        "शादी के बाद अंजली का पहला रविवार था, और पूरा घर रसोई की तरफ़ देख रहा था।"
+      ],
+      "dialogue_turns": [
+        {"speaker": "woman_sita", "text": "सौरभ, बहू से पूछो, आज खाने में क्या बनाएगी?", "emotion": "worried", "gesture": "explain", "pause_after": 0.35},
+        {"speaker": "viraj_kisan", "text": "मम्मी, उसने कहा है कुछ नया बनाएगी।", "emotion": "worried", "gesture": "shrug", "pause_after": 0.35},
+        {"speaker": "dadaji_kaka", "text": "नया? पिछली बार पालक पनीर के साथ बाटी बनाई थी।", "emotion": "playful", "gesture": "point", "pause_after": 0.4},
+        {"speaker": "woman_sita", "text": "उसके बाद तीन दिन तक घर में कोई हँसा नहीं।", "emotion": "calm", "gesture": "nod", "pause_after": 0.4},
+        {"speaker": "viraj_kisan", "text": "वो नई है, सीख रही है।", "emotion": "calm", "gesture": "explain", "pause_after": 0.35},
+        {"speaker": "anita_behen", "text": "सुप्रभात! आज मैंने कुछ स्पेशल सोचा है।", "emotion": "excited", "gesture": "wave", "pause_after": 0.55}
+      ]
+    },
+    {
+      "scene_id": "scene_02",
+      "background": "village_huts_day",
+      "setting": "A small Indian home kitchen, green cabinets, steel utensils, gas stove, spice jars, a pot steaming on the burner, warm morning light, flat 2D vector cartoon interior, no people",
+      "mood": "day",
+      "ambience": "birds",
+      "camera_motion": "pan_right",
+      "characters_on_stage": [
+        {"name": "anita_behen", "x_pos": 0.30, "y_pos": 0.92, "scale": 1.02, "facing": "right"},
+        {"name": "viraj_kisan", "x_pos": 0.55, "y_pos": 0.92, "scale": 1.0, "facing": "left"},
+        {"name": "woman_sita", "x_pos": 0.80, "y_pos": 0.92, "scale": 1.0, "facing": "left"}
+      ],
+      "narration": [
+        "अंजली ने अपनी नई रेसिपी का नाम रखा — मैगी की खिचड़ी।"
+      ],
+      "dialogue_turns": [
+        {"speaker": "anita_behen", "text": "देखो, मैंने मैगी और खिचड़ी मिला दी — मैगी की खिचड़ी!", "emotion": "excited", "gesture": "explain_both", "pause_after": 0.35},
+        {"speaker": "viraj_kisan", "text": "अंजली... मैगी और खिचड़ी? ये नई चीज़ है।", "emotion": "surprised", "gesture": "point", "pause_after": 0.4},
+        {"speaker": "anita_behen", "text": "और ऊपर से दही और केचप। टेस्ट के लिए।", "emotion": "happy", "gesture": "nod", "pause_after": 0.35},
+        {"speaker": "woman_sita", "text": "क्या बना है? घर में अजीब बदबू आ रही है।", "emotion": "worried", "gesture": "point", "pause_after": 0.35},
+        {"speaker": "anita_behen", "text": "मम्मी जी! आइए, चखिए।", "emotion": "excited", "gesture": "wave", "pause_after": 0.35},
+        {"speaker": "woman_sita", "text": "ये क्या है?", "emotion": "surprised", "gesture": "idle", "pause_after": 0.5}
+      ]
+    },
+    {
+      "scene_id": "scene_03",
+      "background": "village_huts_day",
+      "setting": "A modest Indian dining room, wooden table with steel thali and bowls, cream walls, a window with curtains, afternoon light, flat 2D vector cartoon interior, no people",
+      "mood": "day",
+      "ambience": "birds",
+      "camera_motion": "slow_zoom_in",
+      "characters_on_stage": [
+        {"name": "dadaji_kaka", "x_pos": 0.16, "y_pos": 0.92, "scale": 1.0, "facing": "right"},
+        {"name": "woman_sita", "x_pos": 0.38, "y_pos": 0.92, "scale": 1.0, "facing": "right"},
+        {"name": "viraj_kisan", "x_pos": 0.60, "y_pos": 0.92, "scale": 1.0, "facing": "left"},
+        {"name": "anita_behen", "x_pos": 0.84, "y_pos": 0.92, "scale": 1.0, "facing": "left"}
+      ],
+      "narration": [
+        "खाना सबकी थाली में परोसा गया, और सवाल भी साथ में।"
+      ],
+      "dialogue_turns": [
+        {"speaker": "dadaji_kaka", "text": "बहू... ये... बहुत अलग है।", "emotion": "worried", "gesture": "explain", "pause_after": 0.4},
+        {"speaker": "woman_sita", "text": "अलग? वर्मा जी, सच बोलिए — ये खाना है या सज़ा?", "emotion": "angry", "gesture": "point", "pause_after": 0.4},
+        {"speaker": "viraj_kisan", "text": "मम्मी, प्लीज़, अंजली सामने है।", "emotion": "worried", "gesture": "explain", "pause_after": 0.35},
+        {"speaker": "anita_behen", "text": "आपको पसंद आया? सच में?", "emotion": "excited", "gesture": "nod", "pause_after": 0.35},
+        {"speaker": "woman_sita", "text": "हाँ... जैसे किसी को ज़हर पसंद आ जाए।", "emotion": "calm", "gesture": "shrug", "pause_after": 0.45},
+        {"speaker": "viraj_kisan", "text": "अंजली, तुमने मसाले डाले थे?", "emotion": "worried", "gesture": "point", "pause_after": 0.35},
+        {"speaker": "anita_behen", "text": "हाँ! ज़्यादा मसाला, ज़्यादा प्यार।", "emotion": "happy", "gesture": "explain_both", "pause_after": 0.55}
+      ]
+    },
+    {
+      "scene_id": "scene_04",
+      "background": "village_huts_day",
+      "setting": "The same cosy Indian living room in the evening, warm lamp light, a newspaper open on the sofa, framed photos on the wall, flat 2D vector cartoon interior, no people",
+      "mood": "evening",
+      "ambience": "birds",
+      "camera_motion": "slow_zoom_out",
+      "characters_on_stage": [
+        {"name": "dadaji_kaka", "x_pos": 0.16, "y_pos": 0.92, "scale": 1.0, "facing": "right"},
+        {"name": "woman_sita", "x_pos": 0.38, "y_pos": 0.92, "scale": 1.0, "facing": "right"},
+        {"name": "viraj_kisan", "x_pos": 0.62, "y_pos": 0.92, "scale": 1.0, "facing": "left"},
+        {"name": "anita_behen", "x_pos": 0.86, "y_pos": 0.92, "scale": 0.98, "facing": "left"}
+      ],
+      "narration": [
+        "शाम को अखबार में कुकिंग कॉन्टेस्ट की खबर आई।"
+      ],
+      "dialogue_turns": [
+        {"speaker": "dadaji_kaka", "text": "अरे, अखबार में कुकिंग कॉन्टेस्ट का विज्ञापन है।", "emotion": "excited", "gesture": "point", "pause_after": 0.35},
+        {"speaker": "woman_sita", "text": "कॉन्टेस्ट? बहू को भेज दो, जज भाग जाएंगे।", "emotion": "playful", "gesture": "shrug", "pause_after": 0.4},
+        {"speaker": "viraj_kisan", "text": "मम्मी, ये सही बात नहीं है।", "emotion": "angry", "gesture": "explain", "pause_after": 0.35},
+        {"speaker": "viraj_kisan", "text": "पापा, अंजली सुन सकती है।", "emotion": "worried", "gesture": "point", "pause_after": 0.35},
+        {"speaker": "anita_behen", "text": "तो सबको लगता है मैं कुछ नहीं बना सकती...", "emotion": "sad", "gesture": "idle", "pause_after": 0.45},
+        {"speaker": "anita_behen", "text": "ठीक है। मैं दिखा दूँगी।", "emotion": "angry", "gesture": "nod", "pause_after": 0.55}
+      ]
+    },
+    {
+      "scene_id": "scene_05",
+      "background": "village_banyan_tree",
+      "setting": "A bright Indian TV cooking competition studio, colourful backdrop with warm lights, a counter with plates and a trophy, studio cameras, flat 2D vector cartoon interior, no people",
+      "mood": "celebration",
+      "ambience": "crowd",
+      "camera_motion": "slow_zoom_in",
+      "characters_on_stage": [
+        {"name": "anita_behen", "x_pos": 0.50, "y_pos": 0.92, "scale": 1.06, "facing": "right"}
+      ],
+      "narration": [
+        "अगले हफ़्ते अंजली मंच पर खड़ी थी, अपनी खिचड़ी के साथ।"
+      ],
+      "dialogue_turns": [
+        {"speaker": "anita_behen", "text": "नमस्ते! मैं अंजली वर्मा हूँ, और मैंने बनाई है मैगी की खिचड़ी!", "emotion": "excited", "gesture": "wave", "pause_after": 0.35},
+        {"speaker": "anita_behen", "text": "इसमें मैगी, चावल, दही, केचप और थोड़ी चॉकलेट है।", "emotion": "happy", "gesture": "explain", "pause_after": 0.35},
+        {"speaker": "anita_behen", "text": "जज साहब, पहले चखिए, फिर बताइए।", "emotion": "playful", "gesture": "point", "pause_after": 0.4},
+        {"speaker": "anita_behen", "text": "क्या? सच में? मैं जीत गई?", "emotion": "surprised", "gesture": "idle", "pause_after": 0.4},
+        {"speaker": "anita_behen", "text": "ये ट्रॉफी मेरी है... मेरी!", "emotion": "excited", "gesture": "explain_both", "pause_after": 0.4},
+        {"speaker": "anita_behen", "text": "अब घर पर सबको बताना होगा।", "emotion": "happy", "gesture": "wave", "pause_after": 0.55}
+      ]
+    },
+    {
+      "scene_id": "scene_06",
+      "background": "village_huts_day",
+      "setting": "The same Indian living room at night, warm lamp light, family sofa, a shining trophy on the low table, curtains drawn, flat 2D vector cartoon interior, no people",
+      "mood": "night",
+      "ambience": "night",
+      "camera_motion": "slow_zoom_out",
+      "characters_on_stage": [
+        {"name": "anita_behen", "x_pos": 0.16, "y_pos": 0.92, "scale": 1.0, "facing": "right"},
+        {"name": "woman_sita", "x_pos": 0.38, "y_pos": 0.92, "scale": 1.0, "facing": "right"},
+        {"name": "dadaji_kaka", "x_pos": 0.62, "y_pos": 0.92, "scale": 1.0, "facing": "left"},
+        {"name": "viraj_kisan", "x_pos": 0.84, "y_pos": 0.92, "scale": 1.0, "facing": "left"}
+      ],
+      "narration": [
+        "रात को ट्रॉफी घर पहुँची, और घर का सवाल भी।"
+      ],
+      "dialogue_turns": [
+        {"speaker": "anita_behen", "text": "देखिए! मैं जीत गई!", "emotion": "excited", "gesture": "wave", "pause_after": 0.35},
+        {"speaker": "woman_sita", "text": "ये ट्रॉफी तुमने खरीदी है, है ना?", "emotion": "playful", "gesture": "point", "pause_after": 0.35},
+        {"speaker": "anita_behen", "text": "नहीं! जजों ने मेरी खिचड़ी को बेस्ट कहा।", "emotion": "happy", "gesture": "nod", "pause_after": 0.35},
+        {"speaker": "woman_sita", "text": "तो अब हमें रोज़ यही खाना पड़ेगा?", "emotion": "worried", "gesture": "shrug", "pause_after": 0.35},
+        {"speaker": "anita_behen", "text": "नहीं, रोज़ कुछ नया! कल चॉकलेट पराठा।", "emotion": "excited", "gesture": "explain_both", "pause_after": 0.4},
+        {"speaker": "viraj_kisan", "text": "मम्मी... अब आप ही कुछ सोचिए।", "emotion": "worried", "gesture": "explain", "pause_after": 0.35},
+        {"speaker": "woman_sita", "text": "मैं सोच रही हूँ... घर बदल लूँ।", "emotion": "calm", "gesture": "shrug", "pause_after": 0.6}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,86 @@
+{
+  "name": "woman_sita",
+  "display_name": "कामिनी",
+  "display_hi": "कामिनी",
+  "canvas": [
+    900,
+    1350
+  ],
+  "head_anchor": [
+    210,
+    136
+  ],
+  "head_size": [
+    480,
+    480
+  ],
+  "center_x": 450,
+  "foot_y": 1325,
+  "visible_top": 40,
+  "body": "body.png",
+  "head": "head.png",
+  "eyes": {
+    "open": "eyes_open.png",
+    "closed": "eyes_closed.png"
+  },
+  "mouths": {
+    "A": "mouth_A.png",
+    "B": "mouth_B.png",
+    "C": "mouth_C.png",
+    "D": "mouth_D.png",
+    "E": "mouth_E.png",
+    "F": "mouth_F.png",
+    "G": "mouth_G.png",
+    "H": "mouth_H.png",
+    "X": "mouth_X.png"
+  },
+  "arms": {
+    "left": {
+      "idle": "arm_left_idle.png",
+      "wave": "arm_left_wave.png",
+      "point": "arm_left_point.png",
+      "explain": "arm_left_explain.png"
+    },
+    "right": {
+      "idle": "arm_right_idle.png",
+      "wave": "arm_right_wave.png",
+      "point": "arm_right_point.png",
+      "explain": "arm_right_explain.png"
+    }
+  },
+  "voice": {
+    "en": "af_bella",
+    "hi": "hf_beta",
+    "xtts_speaker": "Gitta Nikolina",
+    "xtts_speaker_wav": "",
+    "engine": "xtts",
+    "speed": 0.997,
+    "pitch": 0.984,
+    "gender": "female",
+    "age": "middle"
+  },
+  "accent": "#E8A33D",
+  "palette": {
+    "skin": "#B97843",
+    "kurta": "#F2E2C4",
+    "dhoti": "#B03A48",
+    "turban": "#C9A227",
+    "saree": "#B03A48",
+    "blouse": "#F2E2C4",
+    "pallu": "#C9A227"
+  },
+  "gender": "female",
+  "age": "middle",
+  "outfit": "saree",
+  "hair_style": "bun",
+  "description": "The sharp-tongued mother-in-law in a red saree, obsessed with the family's reputation",
+  "custom": true,
+  "traits": {
+    "age": "middle",
+    "beard": "none",
+    "turban": "bun",
+    "voice": "af_kore",
+    "voice_hi": "hf_beta",
+    "pitch": 1.25
+  }
+}

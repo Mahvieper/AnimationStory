@@ -1,0 +1,30 @@
+{
+  "anita_behen": {
+    "xtts_speaker": "Anita",
+    "xtts_speaker_wav": "F:\\Voice\\xtts-webui\\speakers\\Anita.wav",
+    "voice_engine": "xtts",
+    "speed": 1.018,
+    "pitch": 1.046
+  },
+  "viraj_kisan": {
+    "xtts_speaker": "Viraj",
+    "xtts_speaker_wav": "F:\\Voice\\xtts-webui\\speakers\\Viraj.wav",
+    "voice_engine": "xtts",
+    "speed": 1.0,
+    "pitch": 1.0
+  },
+  "dadaji_kaka": {
+    "xtts_speaker": "Dadaji",
+    "xtts_speaker_wav": "F:\\Voice\\xtts-webui\\speakers\\Dadaji.wav",
+    "voice_engine": "xtts",
+    "speed": 0.903,
+    "pitch": 0.865
+  },
+  "woman_sita": {
+    "xtts_speaker": "Gitta Nikolina",
+    "voice_engine": "xtts",
+    "engine_override": "xtts",
+    "speed": 0.94,
+    "pitch": 0.98
+  }
+}

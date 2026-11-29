@@ -1,0 +1,30 @@
+{
+  "title": "कथावाचक परीक्षण",
+  "language": "hi",
+  "storytime": true,
+  "cast": [
+    {"name": "anita_behen", "display_name": "अंजली", "gender": "female", "age": "middle"},
+    {"name": "viraj_kisan", "display_name": "सौरभ", "gender": "male", "age": "middle"}
+  ],
+  "scenes": [
+    {
+      "scene_id": "scene_01",
+      "background": "village_huts_day",
+      "setting": "a sunny village courtyard with a clay stove and brass pots",
+      "mood": "day",
+      "ambience": "birds",
+      "characters_on_stage": [
+        {"name": "anita_behen", "x_pos": 0.36, "y_pos": 0.92, "scale": 1.0},
+        {"name": "viraj_kisan", "x_pos": 0.64, "y_pos": 0.92, "scale": 1.0}
+      ],
+      "narration": [
+        "उस सुबह अंजली ने रसोई में एक और थाली रखी देखी।",
+        "सौरभ मुस्कुराया, जैसे उसे पहले से सब पता हो।"
+      ],
+      "dialogue_turns": [
+        {"speaker": "anita_behen", "text": "यह थाली किसकी है?", "emotion": "worried", "gesture": "point", "pause_after": 0.4},
+        {"speaker": "viraj_kisan", "text": "अभी बताता हूँ, पहले चाय तो बनाओ।", "emotion": "playful", "gesture": "shrug", "pause_after": 0.4}
+      ]
+    }
+  ]
+}

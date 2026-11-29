@@ -1,0 +1,2256 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kahani Studio</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23e8a33d'/%3E%3Ctext x='32' y='46' font-size='38' text-anchor='middle' fill='%23181a12'%3E%E0%A4%95%3C/text%3E%3C/svg%3E">
+<style>
+  :root{
+    --bg:#0b111b; --bg-2:#0e1623; --card:#141d2b; --card-2:#192334;
+    --line:#243149; --line-2:#2f3e58; --text:#e9eef8; --muted:#91a3c0;
+    --saffron:#e8a33d; --saffron-2:#f5c26b; --teal:#4fb3a9; --rose:#e4695f;
+    --violet:#9b8cf0; --green:#67c48a; --radius:16px;
+    --shadow:0 18px 44px rgba(0,0,0,.35);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    background:
+      radial-gradient(1100px 600px at 8% -10%, rgba(232,163,61,.10), transparent 60%),
+      radial-gradient(900px 620px at 105% 0%, rgba(79,179,169,.10), transparent 55%),
+      var(--bg);
+    color:var(--text);
+    font:15px/1.5 ui-sans-serif,system-ui,"Segoe UI",Inter,Roboto,Helvetica,Arial,sans-serif;
+    min-height:100vh;
+    -webkit-font-smoothing:antialiased;
+  }
+  a{color:var(--saffron-2)}
+  h1,h2,h3{margin:0;font-weight:650;letter-spacing:.2px}
+  small{color:var(--muted)}
+
+  .topbar{
+    display:flex;align-items:center;justify-content:space-between;gap:16px;
+    padding:18px clamp(16px,3vw,34px) 14px;
+    border-bottom:1px solid rgba(255,255,255,.04);
+    background:rgba(9,14,22,.55);
+    backdrop-filter:blur(8px);
+    position:sticky;top:0;z-index:20;
+  }
+  .brand{display:flex;align-items:center;gap:13px;min-width:0}
+  .mark{
+    width:44px;height:44px;border-radius:13px;display:grid;place-items:center;
+    font-size:22px;font-weight:700;color:#141a12;
+    background:linear-gradient(145deg,var(--saffron-2),#d4832a);
+    box-shadow:0 8px 22px rgba(232,163,61,.28), inset 0 1px 0 rgba(255,255,255,.55);
+    flex:none;
+  }
+  .brand h1{font-size:19px;line-height:1.15}
+  .brand p{margin:2px 0 0;font-size:12px;color:var(--muted)}
+  .top-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+
+  .pill{
+    display:inline-flex;align-items:center;gap:7px;
+    padding:6px 11px;border-radius:999px;font-size:12px;font-weight:600;
+    border:1px solid var(--line);background:#101927;color:var(--muted);
+    white-space:nowrap;
+  }
+  .pill .led{width:7px;height:7px;border-radius:50%;background:#5b6b85}
+  .pill.state.running,.pill.state.stopping{color:#bff2ea;border-color:rgba(79,179,169,.5);background:rgba(79,179,169,.12)}
+  .pill.state.running .led,.pill.state.stopping .led{background:var(--teal);box-shadow:0 0 0 4px rgba(79,179,169,.18);animation:pulse 1.6s infinite}
+  .pill.state.done{color:#c9f3d8;border-color:rgba(103,196,138,.5);background:rgba(103,196,138,.12)}
+  .pill.state.done .led{background:var(--green)}
+  .pill.state.error{color:#ffd3ce;border-color:rgba(228,105,95,.5);background:rgba(228,105,95,.12)}
+  .pill.state.error .led{background:var(--rose)}
+  .pill.state.stopped{color:#ffe6bd;border-color:rgba(232,163,61,.45);background:rgba(232,163,61,.1)}
+  .pill.state.stopped .led{background:var(--saffron)}
+  @keyframes pulse{50%{box-shadow:0 0 0 7px rgba(79,179,169,.04)}}
+
+  .app{
+    display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);
+    gap:18px;padding:20px clamp(14px,3vw,34px) 40px;align-items:start;
+    max-width:1580px;margin:0 auto;
+  }
+  .col{display:flex;flex-direction:column;gap:16px;min-width:0}
+
+  .card{
+    background:linear-gradient(180deg,var(--card-2),var(--card));
+    border:1px solid var(--line);border-radius:var(--radius);
+    box-shadow:var(--shadow);overflow:hidden;
+  }
+  .card-h{
+    display:flex;align-items:center;justify-content:space-between;gap:10px;
+    padding:15px 18px 0;
+  }
+  .card-h h2{font-size:14px;text-transform:uppercase;letter-spacing:.09em;color:#bccbe4}
+  .card-h .hint{font-size:12px;color:var(--muted)}
+  .card-b{padding:14px 18px 18px;display:flex;flex-direction:column;gap:14px}
+
+  /* ---- tabs ---- */
+  .seg{display:inline-flex;background:#0d1522;border:1px solid var(--line);border-radius:12px;padding:4px;gap:4px}
+  .seg button{
+    border:0;background:transparent;color:var(--muted);font:inherit;font-weight:600;font-size:13px;
+    padding:8px 14px;border-radius:9px;cursor:pointer;transition:.15s;white-space:nowrap
+  }
+  .seg button:hover{color:var(--text)}
+  .seg button.on{background:linear-gradient(180deg,#f3bd63,#dd9330);color:#1b1710;box-shadow:0 4px 12px rgba(232,163,61,.22)}
+  .seg.wide{display:grid;grid-template-columns:repeat(3,1fr);width:100%}
+  .seg.wide button{padding:9px 10px}
+
+  .tabpane{display:none;flex-direction:column;gap:10px}
+  .tabpane.on{display:flex}
+
+  label.fld{display:flex;flex-direction:column;gap:6px;font-size:12.5px;font-weight:600;color:#b7c6de}
+  textarea,input[type=text],input[type=number],select{
+    background:#0c1521;border:1px solid var(--line);color:var(--text);
+    border-radius:11px;padding:10px 12px;font:inherit;font-size:14px;width:100%;
+    transition:border-color .15s,box-shadow .15s;
+  }
+  textarea{resize:vertical;min-height:96px;line-height:1.55}
+  textarea:focus,input:focus,select:focus{
+    outline:0;border-color:rgba(232,163,61,.65);box-shadow:0 0 0 3px rgba(232,163,61,.13)
+  }
+  select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,#8093b1 50%),linear-gradient(135deg,#8093b1 50%,transparent 50%);
+    background-position:calc(100% - 17px) calc(50% - 2px),calc(100% - 12px) calc(50% - 2px);
+    background-size:5px 5px,5px 5px;background-repeat:no-repeat;padding-right:32px}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .row.between{justify-content:space-between}
+  .grow{flex:1 1 160px;min-width:0}
+
+  .ghost{
+    border:1px solid var(--line-2);background:#101a29;color:#cfdcf1;font:inherit;font-size:12.5px;
+    font-weight:600;padding:8px 12px;border-radius:10px;cursor:pointer;transition:.15s;display:inline-flex;
+    align-items:center;gap:7px;white-space:nowrap
+  }
+  .ghost:hover{border-color:#41557a;background:#142031;color:#fff}
+  .ghost:disabled{opacity:.5;cursor:progress}
+  .ghost.tiny{padding:5px 9px;font-size:11.5px;border-radius:8px}
+
+  .toggle{display:flex;align-items:flex-start;gap:11px;padding:2px 0;cursor:pointer;user-select:none}
+  .toggle input{position:absolute;opacity:0;pointer-events:none}
+  .toggle .sw{
+    width:40px;height:23px;border-radius:999px;background:#22304a;border:1px solid #2c3d5c;
+    position:relative;flex:none;transition:.18s;margin-top:1px
+  }
+  .toggle .sw::after{
+    content:"";position:absolute;top:2px;left:2px;width:17px;height:17px;border-radius:50%;
+    background:#93a4c0;transition:.18s
+  }
+  .toggle input:checked + .sw{background:rgba(232,163,61,.28);border-color:rgba(232,163,61,.7)}
+  .toggle input:checked + .sw::after{transform:translateX(17px);background:var(--saffron-2)}
+  .toggle input:focus-visible + .sw{box-shadow:0 0 0 3px rgba(232,163,61,.25)}
+  .toggle .txt{display:flex;flex-direction:column;gap:1px;min-width:0}
+  .toggle .txt b{font-size:13px;font-weight:650}
+  .toggle .txt span{font-size:11.5px;color:var(--muted);line-height:1.35}
+  .toggles{display:grid;grid-template-columns:1fr 1fr;gap:12px 18px}
+  @media (max-width:620px){.toggles{grid-template-columns:1fr}}
+
+  /* ---- cast ---- */
+  .castwrap{display:flex;flex-direction:column;gap:10px}
+  .castcard,.narratorcard{
+    border:1px solid var(--line);border-radius:13px;background:#101a28;
+    padding:11px 12px;display:flex;flex-direction:column;gap:10px;transition:.18s
+  }
+  .narratorcard{border-color:rgba(155,140,240,.45);background:#121526}
+  .narratorwrap{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+  .castcard.on{border-color:#334565;background:#121e2e;box-shadow:inset 3px 0 0 var(--accent,#e8a33d)}
+  .castcard.locked .chk{visibility:hidden}
+  .casthead{display:flex;align-items:center;gap:10px}
+  .casthead .dot{width:26px;height:26px;border-radius:9px;background:var(--accent,#e8a33d);flex:none;
+    box-shadow:inset 0 -6px 10px rgba(0,0,0,.22), inset 0 1px 0 rgba(255,255,255,.35)}
+  .castname{display:flex;flex-direction:column;line-height:1.2;min-width:0;flex:1}
+  .castname b{font-size:13.5px}
+  .castname small{font-size:11px;font-family:ui-monospace,Consolas,monospace}
+  .casthead .chk{margin:0;display:flex;align-items:center}
+  .casthead .chk input{
+    appearance:none;width:20px;height:20px;border-radius:6px;border:1.5px solid #3a4b6a;background:#0b1420;
+    cursor:pointer;display:grid;place-items:center;margin:0;transition:.15s;flex:none
+  }
+  .casthead .chk input:checked{background:var(--accent,#e8a33d);border-color:transparent}
+  .casthead .chk input:checked::after{content:"";width:5px;height:9px;border:2px solid #16200f;border-top:0;border-left:0;transform:rotate(42deg) translateY(-1px)}
+  .voicerow{display:grid;grid-template-columns:1.25fr 1.25fr .7fr .7fr;gap:8px}
+  .voicerow+.voicerow{margin-top:8px}
+  .xttsrow{grid-template-columns:1fr}
+  .xttsrow.dim{opacity:.5}
+  .voicerow.off{display:none}
+  .voicerow label{display:flex;flex-direction:column;gap:4px;font-size:10.5px;font-weight:700;letter-spacing:.06em;color:#7f92b0;text-transform:uppercase}
+  .voicerow select,.voicerow input{padding:6px 8px;font-size:12px;border-radius:8px;height:32px}
+  .voicerow select{padding-right:24px;background-position:calc(100% - 13px) calc(50% - 2px),calc(100% - 8px) calc(50% - 2px)}
+  @media (max-width:560px){.voicerow{grid-template-columns:1fr 1fr}}
+
+  /* ---- character factory ---- */
+  .maker{border:1px dashed #33445f;border-radius:12px;background:#0d1724;margin-top:2px}
+  .maker summary{
+    cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;
+    padding:10px 12px;font-size:12.5px;font-weight:650;color:#cbd8ec
+  }
+  .maker summary::-webkit-details-marker,.maker summary::marker{display:none;content:""}
+  .maker summary::before{
+    content:"+";display:grid;place-items:center;width:20px;height:20px;border-radius:7px;
+    background:rgba(232,163,61,.16);color:var(--saffron-2);font-weight:800;flex:none
+  }
+  .maker[open] summary{border-bottom:1px solid var(--line)}
+  .maker summary .tag{margin-left:auto;font-size:10.5px;color:var(--muted);font-weight:600}
+  .maker-b{padding:12px;display:flex;flex-direction:column;gap:10px}
+  .maker-b textarea{min-height:66px}
+
+  /* ---- sliders ---- */
+  .slider{display:flex;flex-direction:column;gap:8px}
+  .slider .top{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+  .slider .top b{font-size:12.5px;color:#b7c6de}
+  .slider .val{font-family:ui-monospace,Consolas,monospace;font-size:13px;color:var(--saffron-2);font-weight:700}
+  input[type=range]{
+    -webkit-appearance:none;appearance:none;width:100%;height:7px;border-radius:999px;background:#22304a;outline:0
+  }
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;width:19px;height:19px;border-radius:50%;
+    background:linear-gradient(160deg,#f7d08f,#dd9330);border:2px solid #2b2416;cursor:pointer;
+    box-shadow:0 3px 9px rgba(0,0,0,.4)
+  }
+  input[type=range]::-moz-range-thumb{width:17px;height:17px;border-radius:50%;
+    background:linear-gradient(160deg,#f7d08f,#dd9330);border:2px solid #2b2416;cursor:pointer}
+  input[type=range]:disabled{opacity:.45}
+
+  .chips{display:flex;flex-wrap:wrap;gap:7px}
+  .chip{
+    border:1px solid var(--line-2);background:#101a29;color:#c2d1e8;border-radius:999px;
+    padding:6px 11px;font-size:12px;font-weight:600;cursor:pointer;transition:.15s;font-family:inherit
+  }
+  .chip:hover{border-color:#4a6088;color:#fff}
+  .chip.on{background:rgba(232,163,61,.16);border-color:rgba(232,163,61,.6);color:#ffdda6}
+
+  .note{font-size:11.5px;color:var(--muted);line-height:1.45}
+  .note b{color:#c8d6ec;font-weight:650}
+
+  /* ---- actions ---- */
+  .actions{
+    position:sticky;bottom:12px;z-index:5;display:flex;gap:10px;align-items:center;
+    padding:12px;border-radius:15px;border:1px solid var(--line);
+    background:rgba(16,24,37,.88);backdrop-filter:blur(10px);box-shadow:0 14px 30px rgba(0,0,0,.4)
+  }
+  .btn{
+    border:0;font:inherit;font-weight:700;font-size:14px;border-radius:11px;padding:12px 20px;
+    cursor:pointer;display:inline-flex;align-items:center;gap:9px;transition:.16s;white-space:nowrap
+  }
+  .btn.primary{
+    background:linear-gradient(180deg,#f6c76f,#e09a33);color:#1c1710;flex:1;
+    box-shadow:0 8px 20px rgba(232,163,61,.28), inset 0 1px 0 rgba(255,255,255,.5)
+  }
+  .btn.primary:hover:not(:disabled){filter:brightness(1.06)}
+  .btn.danger{background:rgba(228,105,95,.14);border:1px solid rgba(228,105,95,.45);color:#ffb4ad}
+  .btn.danger:hover:not(:disabled){background:rgba(228,105,95,.24)}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .actions .kbd{font-size:11px;color:var(--muted);margin-right:2px}
+
+  /* ---- status ---- */
+  .status-b{padding:16px 18px 18px;display:flex;flex-direction:column;gap:14px}
+  .stage{font-size:15.5px;font-weight:650;min-height:24px;display:flex;align-items:center;gap:9px}
+  .stage .spin{
+    width:15px;height:15px;border-radius:50%;border:2px solid rgba(79,179,169,.25);
+    border-top-color:var(--teal);animation:spin .9s linear infinite;flex:none;display:none
+  }
+  .stage.busy .spin{display:block}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .bar{height:10px;border-radius:999px;background:#0c1521;border:1px solid #22304a;overflow:hidden;position:relative}
+  .bar .fill{
+    height:100%;width:0%;border-radius:999px;transition:width .5s ease;
+    background:linear-gradient(90deg,#dd9330,#f5c26b 55%,#4fb3a9);
+    background-size:auto;position:relative
+  }
+  .bar .fill::after{
+    content:"";position:absolute;inset:0;opacity:0;
+    background:repeating-linear-gradient(115deg,rgba(255,255,255,.22) 0 10px,transparent 10px 20px);
+    animation:stripes 1.1s linear infinite
+  }
+  .running .bar .fill::after{opacity:1}
+  @keyframes stripes{to{background-position:20px 0}}
+  .pctrow{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
+  .pctrow b{font-family:ui-monospace,Consolas,monospace;color:#e5edfa;font-size:13px}
+  .statgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  @media (max-width:520px){.statgrid{grid-template-columns:1fr 1fr}}
+  .stat{background:#0e1725;border:1px solid #1f2c42;border-radius:11px;padding:9px 10px;min-width:0}
+  .stat span{display:block;font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:#7f92b0;font-weight:700}
+  .stat b{display:block;font-size:13.5px;font-family:ui-monospace,Consolas,monospace;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  /* ---- log ---- */
+  .log{height:300px;overflow:auto;background:#080f19;border-top:1px solid var(--line);
+    padding:12px 14px;font:12px/1.6 ui-monospace,"Cascadia Code",Consolas,monospace;color:#b9c8de}
+  .log .l{white-space:pre-wrap;word-break:break-word;border-left:2px solid transparent;padding-left:8px;margin-left:-8px}
+  .log .l.err{color:#ffa39a;border-color:#e4695f}
+  .log .l.warn{color:#f3c98a;border-color:#e8a33d}
+  .log .l.dbg{color:#6f819c}
+  .log .l.cmd{color:#8fd8cf}
+  .log .empty{color:#5d6f8b}
+  .log-tools{display:flex;align-items:center;gap:10px;padding:10px 16px;border-top:1px solid var(--line);flex-wrap:wrap}
+  .log-tools label{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted);cursor:pointer}
+
+  /* ---- result ---- */
+  .result-b{padding:14px 18px 18px;display:flex;flex-direction:column;gap:13px}
+  video{width:100%;border-radius:12px;background:#000;display:none;border:1px solid var(--line)}
+  video.show{display:block}
+  .dlrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+  .dlrow .name{font-family:ui-monospace,Consolas,monospace;color:#dbe6f7}
+  table.meta{width:100%;border-collapse:collapse;font-size:12.5px}
+  table.meta td{padding:5px 0;border-bottom:1px dashed #1f2c42;color:var(--muted)}
+  table.meta td:last-child{text-align:right;color:#dbe6f7;font-family:ui-monospace,Consolas,monospace}
+  table.meta tr:last-child td{border-bottom:0}
+  .stills{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
+  .stills a{display:block;border-radius:9px;overflow:hidden;border:1px solid var(--line);aspect-ratio:16/9;background:#0a121d}
+  .stills img{width:100%;height:100%;object-fit:cover;display:block}
+  .empty{padding:20px 4px;text-align:center;color:#6c7d99;font-size:12.5px}
+
+  .toast{
+    position:fixed;right:20px;bottom:20px;z-index:50;max-width:min(380px,90vw);
+    background:#152033;border:1px solid #2c3d5c;border-left:3px solid var(--teal);
+    color:#e7eefb;padding:12px 15px;border-radius:12px;font-size:13px;
+    box-shadow:0 16px 40px rgba(0,0,0,.5);opacity:0;transform:translateY(10px);
+    pointer-events:none;transition:.22s
+  }
+  .toast.show{opacity:1;transform:none}
+  .toast.bad{border-left-color:var(--rose)}
+
+  footer.foot{padding:0 20px 26px;text-align:center;color:#5d6f8b;font-size:11.5px}
+
+  /* ---- guided setup ---- */
+  .hero .card-b{padding:16px 18px 14px}
+  .hero h2{margin:0;font-size:18px}
+  .steps{display:flex;gap:8px;list-style:none;margin:13px 0 0;padding:0}
+  .steps li{
+    flex:1;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);
+    border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:#0d1724;
+    transition:.18s
+  }
+  .steps li b{
+    width:20px;height:20px;border-radius:50%;display:grid;place-items:center;
+    background:#1b2940;color:#9fb0c9;font-size:11px;flex:none
+  }
+  .steps li.on{color:#ffe3b0;border-color:rgba(232,163,61,.45);background:rgba(232,163,61,.08)}
+  .steps li.on b{background:var(--saffron-2);color:#1c1710}
+  .steps li.done b{background:rgba(79,179,169,.25);color:#8fe0d6}
+  @media (max-width:520px){.steps li{font-size:11px;padding:7px 8px}}
+
+  .stepnum{
+    display:inline-grid;place-items:center;width:22px;height:22px;border-radius:7px;
+    background:rgba(232,163,61,.16);color:var(--saffron-2);font-size:12px;
+    margin-right:7px;vertical-align:middle
+  }
+
+  .ideacards{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+  @media (max-width:640px){.ideacards{grid-template-columns:1fr}}
+  .ideacard{
+    text-align:left;border:1px solid var(--line);background:#101a28;border-radius:12px;
+    padding:11px 12px;cursor:pointer;font:inherit;color:var(--text);transition:.15s;
+    display:flex;flex-direction:column;gap:5px;min-height:96px
+  }
+  .ideacard:hover{border-color:#4a6088;background:#12202f}
+  .ideacard.on{
+    border-color:rgba(232,163,61,.7);background:rgba(232,163,61,.09);
+    box-shadow:inset 3px 0 0 var(--saffron-2)
+  }
+  .ideacard b{font-size:13px;line-height:1.25}
+  .ideacard span{font-size:11.5px;color:var(--muted);line-height:1.45}
+  .ideacard em{font-size:10.5px;color:#8fd8cf;font-style:normal;margin-top:auto}
+  .ideacard.loading{opacity:.6;pointer-events:none}
+
+  .own,.advanced,.logdetails{border:1px dashed #33445f;border-radius:12px;background:#0d1724}
+  .own summary,.advanced summary,.logdetails summary{
+    cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;
+    padding:10px 12px;font-size:12.5px;font-weight:650;color:#cbd8ec
+  }
+  .own summary::-webkit-details-marker,.advanced summary::-webkit-details-marker,
+  .logdetails summary::-webkit-details-marker{display:none}
+  .own summary::before,.advanced summary::before{
+    content:"+";display:grid;place-items:center;width:20px;height:20px;border-radius:7px;
+    background:rgba(232,163,61,.16);color:var(--saffron-2);font-weight:800;flex:none
+  }
+  .own[open] summary::before,.advanced[open] summary::before{content:"−"}
+  .own[open] summary,.advanced[open] summary{border-bottom:1px solid var(--line)}
+  .own>div,.advanced>div{padding:12px;display:flex;flex-direction:column;gap:10px}
+  .logdetails summary{justify-content:space-between}
+  .logdetails summary h2{font-size:13px;margin:0}
+  .logdetails .log{height:260px;border-top:1px solid var(--line)}
+
+  .summary{
+    border:1px solid rgba(232,163,61,.3);background:rgba(232,163,61,.06);
+    border-radius:12px;padding:12px 14px;font-size:13px;line-height:1.5;color:#d7e2f2
+  }
+  .summary b{color:#ffe3b0}
+
+  /* ---- simple voice picker ---- */
+  .voicepickrow{display:grid;grid-template-columns:1fr 118px 40px;gap:8px;align-items:end}
+  .voicepickrow label{
+    display:flex;flex-direction:column;gap:4px;font-size:10.5px;font-weight:700;
+    letter-spacing:.06em;color:#7f92b0;text-transform:uppercase;min-width:0
+  }
+  .voicepickrow select{height:36px;padding:6px 28px 6px 9px;font-size:12.5px}
+  .voicepickrow .previewbtn{
+    height:36px;width:40px;display:grid;place-items:center;border-radius:9px;
+    border:1px solid var(--line-2);background:#101a29;color:#cfdcf1;cursor:pointer;font-size:14px
+  }
+  .voicepickrow .previewbtn:hover{border-color:#4a6088;color:#fff}
+  .voicepickrow .previewbtn:disabled{opacity:.5;cursor:progress}
+  .voicepickrow.off,.adv.off{display:none}
+  .voicelib{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  @media (max-width:520px){.voicelib{grid-template-columns:1fr}}
+  .voicechip{
+    display:grid;grid-template-columns:1fr 30px;gap:2px 8px;align-items:center;text-align:left;
+    border:1px solid var(--line);background:#101a28;border-radius:11px;padding:9px 10px;
+    color:var(--text);font:inherit;cursor:pointer;transition:.15s
+  }
+  .voicechip:hover{border-color:#4a6088;background:#12202f}
+  .voicechip .vname{font-size:12.5px;font-weight:700}
+  .voicechip .vmeta{grid-column:1;font-size:10.5px;color:var(--muted);line-height:1.35}
+  .voicechip .vplay{
+    grid-row:1/3;grid-column:2;width:30px;height:30px;display:grid;place-items:center;
+    border-radius:50%;background:rgba(232,163,61,.16);color:var(--saffron-2);font-size:11px
+  }
+  .voicechip.playing{border-color:rgba(232,163,61,.6)}
+  #uploadFile{
+    border:1px dashed #33445f;border-radius:9px;padding:9px;background:#0b1420;
+    color:#b7c6de;font-size:12px;width:100%
+  }
+  .castcard .adv{margin-top:2px}
+  .castcard .adv summary{padding:6px 8px;font-size:11px;color:var(--muted)}
+  .castcard .adv summary::before{width:16px;height:16px;font-size:11px}
+
+  .uploadbox{
+    border:1px solid rgba(79,179,169,.4);background:rgba(79,179,169,.07);
+    border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px
+  }
+  .uploadbox b{font-size:13px}
+  .uploadbox .fld{font-size:11px}
+
+  /* ---- show cast ---- */
+  .castdraftbar{
+    margin-top:14px;padding:12px 13px;border-radius:12px;display:flex;gap:12px;
+    align-items:center;justify-content:space-between;flex-wrap:wrap;
+    border:1px solid rgba(79,179,169,.35);background:rgba(79,179,169,.06)
+  }
+  .castdraftbar.ready{border-color:rgba(232,163,61,.45);background:rgba(232,163,61,.07)}
+  .castdraftbar .txt{display:flex;flex-direction:column;gap:2px;min-width:0}
+  .castdraftbar b{font-size:13px}
+  .castdraftbar .note{font-size:11.5px}
+
+  /* ---- maintenance menu ---- */
+  .maint{position:relative}
+  .maint summary{list-style:none;cursor:pointer}
+  .maint summary::-webkit-details-marker{display:none}
+  .maint-menu{
+    position:absolute;right:0;top:calc(100% + 6px);z-index:20;display:flex;flex-direction:column;gap:6px;
+    padding:8px;border-radius:12px;border:1px solid var(--line);background:#101a28;
+    box-shadow:0 16px 40px rgba(0,0,0,.5);min-width:170px
+  }
+  .maint-menu .ghost{justify-content:flex-start}
+
+  audio#voicePlayer{display:none}
+  .btn.big{font-size:15px;padding:14px 22px}
+  @media (max-width:1080px){
+    .app{grid-template-columns:1fr}
+    .actions{position:sticky}
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="mark">क</div>
+    <div>
+      <h1>Kahani Studio</h1>
+      <p>Hindi family cartoons · 1080p30 · everything on this machine</p>
+    </div>
+  </div>
+  <div class="top-right">
+    <span class="pill" id="enginePill" title="Local LLM status"><span class="led"></span>checking engine…</span>
+    <span class="pill state idle" id="statePill"><span class="led"></span><span id="stateText">idle</span></span>
+    <details class="maint">
+      <summary class="ghost tiny">⚙ Tools</summary>
+      <div class="maint-menu">
+        <button type="button" class="ghost tiny" id="killBtn" title="Stop the render, ComfyUI and both voice workers">⏻ Kill all</button>
+        <button type="button" class="ghost tiny" id="cleanBtn" title="Delete workdirs, AI backgrounds and ComfyUI images/videos">🧹 Free space</button>
+      </div>
+    </details>
+  </div>
+</header>
+
+<main class="app">
+  <!-- ======================= FORM ======================= -->
+  <section class="col">
+    <div class="card hero">
+      <div class="card-b">
+        <div class="row between">
+          <h2 style="margin:0;font-size:18px">Make a video in three steps</h2>
+          <span class="note">about 8 minutes</span>
+        </div>
+        <ol class="steps" id="stepRail">
+          <li class="on" data-step="1"><b>1</b> Pick a story</li>
+          <li data-step="2"><b>2</b> Choose voices</li>
+          <li data-step="3"><b>3</b> Make the video</li>
+        </ol>
+        <p class="note" style="margin:2px 0 0">Everything runs on this machine. Nothing is uploaded.</p>
+      </div>
+    </div>
+
+    <div class="card" id="step1">
+      <div class="card-h">
+        <h2><span class="stepnum">1</span>Pick a story</h2>
+        <span class="hint" id="srcHint">tap an idea below</span>
+      </div>
+      <div class="card-b">
+        <div class="row between" style="gap:10px">
+          <span class="note">Story language</span>
+          <div class="seg" id="langTabs" role="group" aria-label="Story language">
+            <button type="button" data-lang="en">English</button>
+            <button type="button" class="on" data-lang="hi">हिन्दी</button>
+            <button type="button" data-lang="hinglish">Hinglish</button>
+          </div>
+        </div>
+        <div class="row between">
+          <span class="note" id="ideaNote">Family suspense ideas, ready to film</span>
+          <div class="row" style="gap:6px">
+            <button type="button" class="ghost tiny" id="moreIdeas">✨ New ideas</button>
+            <button type="button" class="ghost tiny" id="showAllIdeas">Show all</button>
+          </div>
+        </div>
+        <div class="ideacards" id="ideaCards"></div>
+
+        <div class="slider" id="lengthSlider">
+          <div class="top">
+            <b>Approx. video length</b>
+            <span class="val" id="targetVal">~40 s</span>
+          </div>
+          <input type="range" id="target" min="15" max="180" step="5" value="40">
+          <label class="toggle">
+            <input type="checkbox" id="targetAuto">
+            <span class="sw"></span>
+            <span class="txt"><b>Let the story decide</b><span>Length follows the dialogue the story writer produces</span></span>
+          </label>
+          <span class="note" id="targetHint"></span>
+        </div>
+
+        <details class="own" id="ownIdea">
+          <summary>Write your own idea, or use a script / saved storyboard</summary>
+          <div>
+            <div class="tabpane on" data-pane="idea">
+              <label class="fld" for="idea">
+                <textarea id="idea" rows="3" placeholder="One line is enough — e.g. a new bride finds a locked room in her in-laws' house"></textarea>
+              </label>
+              <div class="row between">
+                <span class="note" id="ideaLen">0 characters</span>
+                <button type="button" class="ghost tiny" id="surprise">🎲 Surprise me</button>
+              </div>
+            </div>
+
+            <div class="seg wide" id="srcTabs" role="tablist" aria-label="Story source">
+              <button type="button" data-src="script" role="tab" aria-selected="false">Paste a script</button>
+              <button type="button" data-src="storyboard" role="tab" aria-selected="false">Saved storyboard</button>
+            </div>
+
+            <div class="tabpane" data-pane="script">
+              <label class="fld" for="script">
+                <textarea id="script" rows="7" placeholder="Paste a screenplay, story text or dialogue. The LLM adapts it into scenes."></textarea>
+              </label>
+              <div class="row between">
+                <span class="note" id="scriptLen">0 words · ~0 s of speech</span>
+                <button type="button" class="ghost tiny" id="draft">✍️ Draft from idea</button>
+              </div>
+            </div>
+
+            <div class="tabpane" data-pane="storyboard">
+              <label class="fld" for="storyboard">
+                <select id="storyboard"></select>
+              </label>
+              <p class="note" id="sbNote">Re-renders a storyboard without the LLM. Scene count, length, style and cast are taken from the file.</p>
+            </div>
+          </div>
+        </details>
+
+        <div class="castdraftbar" id="castDraftBar">
+          <div class="txt">
+            <b id="castDraftTitle">Cast</b>
+            <span class="note" id="castDraftNote">Write the story once, then see who will act in it and pick each voice.</span>
+          </div>
+          <div class="row" style="gap:6px">
+            <button type="button" class="ghost tiny" id="clearCast" style="display:none">Clear</button>
+            <button type="button" class="ghost" id="showCast">🎭 Show cast</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" id="step2">
+      <div class="card-h">
+        <h2><span class="stepnum">2</span>Choose voices</h2>
+        <span class="hint" id="voiceHint">Hindi voices · Devanagari</span>
+      </div>
+      <div class="card-b">
+        <div class="row between">
+          <span class="note" id="castCount">characters</span>
+          <span class="note">press ▶ to hear a Hindi sample</span>
+        </div>
+        <div class="voicelib" id="voiceLib"></div>
+        <div class="narratorwrap" id="narratorSlot"></div>
+
+        <label class="toggle" id="autoCastRow">
+          <input type="checkbox" id="autoCast" checked>
+          <span class="sw"></span>
+          <span class="txt"><b>Auto-pick the cast from the story</b><span>Known villagers are reused; anyone new is drawn and voiced automatically</span></span>
+        </label>
+
+        <details class="advanced" id="castAdvanced">
+          <summary id="castAdvSummary">Lock the cast / assign a voice (optional)</summary>
+          <div>
+            <p class="note" id="castAdvNote">Every character already gets a fitting voice. Change one here only when you want a particular voice for a role.</p>
+            <div class="castwrap" id="castwrap"></div>
+          </div>
+        </details>
+
+        <details class="own" id="uploadVoice">
+          <summary>Add your own voice from a recording</summary>
+          <div class="uploadbox">
+            <b>Clone a voice from 10–30 seconds of clean speech</b>
+            <span class="note">Speak naturally in Hindi. No music, no echo. The clip never leaves this machine.</span>
+            <div class="row">
+              <label class="fld grow">Name
+                <input type="text" id="uploadName" placeholder="e.g. Mummy" maxlength="40">
+              </label>
+              <label class="fld">Gender
+                <select id="uploadGender">
+                  <option value="female">Female</option>
+                  <option value="male">Male</option>
+                </select>
+              </label>
+              <label class="fld">Age
+                <select id="uploadAge">
+                  <option value="young">Young</option>
+                  <option value="middle">Middle-aged</option>
+                  <option value="elder">Elder</option>
+                </select>
+              </label>
+            </div>
+            <input type="file" id="uploadFile" accept="audio/wav,audio/x-wav,.wav" class="note">
+            <div class="row between">
+              <span class="note" id="uploadNote">WAV only · 10–30 s works best</span>
+              <button type="button" class="ghost" id="uploadBtn">Add to library</button>
+            </div>
+          </div>
+        </details>
+
+        <details class="maker" id="maker">
+          <summary>Create characters from a description <span class="tag">local · ~3 s each</span></summary>
+          <div class="maker-b">
+            <div class="slider">
+              <div class="top"><b>How many</b><span class="val" id="castHowManyVal">2</span></div>
+              <input type="range" id="castHowMany" min="1" max="6" step="1" value="2">
+            </div>
+            <label class="fld" for="castDesc">
+              Descriptions <small style="font-weight:500">one per line, optional</small>
+              <textarea id="castDesc" rows="3" placeholder="plump merchant, maroon kurta, red turban, curled moustache&#10;kind woman, green kurta, bun and bindi"></textarea>
+            </label>
+            <div class="row between">
+              <span class="note" id="castNote">Rigs are drawn locally in the same village style.</span>
+              <button type="button" class="ghost" id="castBtn">Create cast</button>
+            </div>
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <div class="card" id="step3">
+      <div class="card-h">
+        <h2><span class="stepnum">3</span>Make the video</h2>
+        <span class="hint">ready when you are</span>
+      </div>
+      <div class="card-b">
+        <div class="row">
+          <label class="fld grow" for="outname">File name
+            <input type="text" id="outname" value="dashboard_story" spellcheck="false">
+          </label>
+          <label class="fld grow" for="encoder">Video encoder
+            <select id="encoder"></select>
+          </label>
+        </div>
+        <p class="note">Saved under <b>output/</b> as an MP4 with captions and a manifest.</p>
+
+        <details class="advanced">
+          <summary>Advanced settings</summary>
+          <div>
+            <label class="fld" for="model">Story writer (Gemini or local)
+              <select id="model"></select>
+            </label>
+
+            <div class="slider">
+              <div class="top"><b>Scenes</b><span class="val" id="scenesVal">3</span></div>
+              <input type="range" id="scenes" min="1" max="6" step="1" value="3">
+            </div>
+
+            <label class="fld" for="style">
+              Tone / art direction
+              <input type="text" id="style" placeholder="family suspense, warm household, tense music">
+            </label>
+            <div class="chips" id="styleChips">
+              <button type="button" class="chip" data-style="family suspense, warm household, rising tension, sharp twist">Family suspense</button>
+              <button type="button" class="chip" data-style="emotional family drama, warm relationships, tearful reveal">Family drama</button>
+              <button type="button" class="chip" data-style="playful comedy, quick banter, big expressions">Playful comedy</button>
+              <button type="button" class="chip" data-style="gentle bedtime story, calm pacing, soft voices">Bedtime story</button>
+              <button type="button" class="chip" data-style="festival special, colourful, festive energy">Festival</button>
+            </div>
+
+            <div class="toggles">
+              <label class="toggle">
+                <input type="checkbox" id="auto" checked>
+                <span class="sw"></span>
+                <span class="txt"><b>Auto-write with AI</b><span>Gemini first, local LLM fallback; off = built-in story</span></span>
+              </label>
+              <label class="toggle">
+                <input type="checkbox" id="captions" checked>
+                <span class="sw"></span>
+                <span class="txt"><b>Captions</b><span>Burned-in, shaped for Devanagari</span></span>
+              </label>
+              <label class="toggle">
+                <input type="checkbox" id="ai_bg" checked>
+                <span class="sw"></span>
+                <span class="txt"><b>AI backgrounds</b><span>Paint each scene locally in ComfyUI</span></span>
+              </label>
+              <label class="toggle">
+                <input type="checkbox" id="xtts" checked>
+                <span class="sw"></span>
+                <span class="txt"><b>Natural voices</b><span>Cloned Hindi cast; off = Kokoro fallback</span></span>
+              </label>
+              <label class="toggle">
+                <input type="checkbox" id="storytime">
+                <span class="sw"></span>
+                <span class="txt"><b>Storytime look</b><span>One narrator, waist-up stage, 3-shape mouths</span></span>
+              </label>
+              <label class="toggle">
+                <input type="checkbox" id="narrate" checked>
+                <span class="sw"></span>
+                <span class="txt"><b>Narrator tells the story</b><span>A storyteller sets each scene before the characters speak</span></span>
+              </label>
+              <label class="toggle">
+                <input type="checkbox" id="force">
+                <span class="sw"></span>
+                <span class="txt"><b>Re-render everything</b><span>Ignore cached voices and scene clips</span></span>
+              </label>
+              <label class="toggle">
+                <input type="checkbox" id="preview">
+                <span class="sw"></span>
+                <span class="txt"><b>Preview stills only</b><span>One frame per scene, no video encode</span></span>
+              </label>
+            </div>
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button type="button" class="btn primary big" id="startBtn">▶ Make the video</button>
+      <button type="button" class="btn danger" id="stopBtn" disabled>■ Stop</button>
+      <span class="kbd">Ctrl ↵</span>
+    </div>
+  </section>
+
+  <!-- ======================= STATUS ======================= -->
+  <aside class="col">
+    <div class="card" id="statusCard">
+      <div class="card-h">
+        <h2>Generation</h2>
+        <span class="hint" id="runId"></span>
+      </div>
+      <div class="status-b">
+        <div class="stage" id="stage"><span class="spin"></span><span id="stageText">Idle — pick a story and press Make the video.</span></div>
+        <div class="bar"><div class="fill" id="barFill"></div></div>
+        <div class="pctrow"><span id="pctLbl">0%</span><span id="etaLbl"></span></div>
+        <div class="statgrid">
+          <div class="stat"><span>Elapsed</span><b id="stElapsed">—</b></div>
+          <div class="stat"><span>Remaining</span><b id="stEta">—</b></div>
+          <div class="stat"><span>Scene</span><b id="stScene">—</b></div>
+          <div class="stat"><span>Frame</span><b id="stFrame">—</b></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">
+        <h2>Pipeline log</h2>
+        <span class="hint" id="logCount">0 lines</span>
+      </div>
+      <div class="log" id="log"><div class="empty">Log output appears here.</div></div>
+      <div class="log-tools">
+        <label><input type="checkbox" id="autoScroll" checked> follow</label>
+        <button type="button" class="ghost tiny" id="copyLog">Copy</button>
+        <button type="button" class="ghost tiny" id="clearLog">Clear</button>
+        <span class="note" style="margin-left:auto">streamed from main.py</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">
+        <h2>Result</h2>
+        <span class="hint" id="resultHint">nothing rendered yet</span>
+      </div>
+      <div class="result-b">
+        <video id="player" controls playsinline preload="metadata"></video>
+        <div class="dlrow" id="dlrow" style="display:none">
+          <span class="name" id="outName"></span>
+          <a id="dlLink" class="ghost tiny" download>⬇ Download MP4</a>
+        </div>
+        <table class="meta" id="metaTable"></table>
+        <div class="stills" id="stills"></div>
+        <div class="empty" id="resultEmpty">The finished video, its manifest and one still per scene appear here.</div>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<footer class="foot">Runs entirely on this machine · Ollama storyboard · Chatterbox / XTTS voices · Rhubarb lip-sync · Pillow puppets · FFmpeg</footer>
+<audio id="voicePlayer"></audio>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  "use strict";
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+  const SAVE_KEY = "csp.dashboard.v2";
+
+  const state = {
+    meta: null,
+    source: "idea",
+    lang: "hi",
+    since: 0,
+    polling: false,
+    jobState: "idle",
+    logCount: 0,
+    lastOutput: null,
+    stillsKey: "",
+    timers: {},
+    ideas: [],
+    ideaShowAll: false,
+    ideaBusy: false,
+    previewBusy: "",
+    castPick: {},
+    narratorVoice: "",
+    narratorPace: 1,
+    draft: null,
+  };
+
+  const IDEAS = {
+    en: [
+      "A clever farmer outsmarts a greedy merchant under the village banyan tree",
+      "Two friends find a lost calf and learn why patience matters",
+      "The village well dries up and a child spots a hidden spring",
+      "A lazy boy discovers that sharing lunch makes the whole field work faster",
+      "A festival lantern goes missing and the whole village searches together",
+      "An old potter teaches Ramu that slow hands make stronger pots",
+    ],
+    hi: [
+      "बरगद के पेड़ के नीचे एक चतुर किसान और लालची व्यापारी",
+      "दो दोस्तों को एक खोया हुआ बछड़ा मिलता है और वे धैर्य सीखते हैं",
+      "गाँव का कुआँ सूख जाता है और एक बच्ची छिपा हुआ झरना ढूँढती है",
+      "मेले का दीया खो जाता है और पूरा गाँव मिलकर उसे ढूँढता है",
+    ],
+    hinglish: [
+      "A clever farmer aur ek greedy merchant ki banyan tree ke neeche kahani",
+      "Do dost ek khoya hua bachhda dhoondte hain aur patience seekhte hain",
+      "Gaon ka kuan sookh gaya, ab Ramu ke paas ek clever plan hai",
+    ],
+  };
+
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[c]));
+
+  const writerLabel = () => {
+    const llm = state.meta && state.meta.llm;
+    return llm && llm.gemini && llm.provider !== "ollama" ? "Gemini" : "your local model";
+  };
+
+  const fmtTime = (s) => {
+    if (s === null || s === undefined || Number.isNaN(s)) return "—";
+    s = Math.max(0, Math.round(s));
+    const m = Math.floor(s / 60), r = s % 60;
+    return m ? `${m}m ${String(r).padStart(2, "0")}s` : `${r}s`;
+  };
+  const fmtBytes = (b) => {
+    if (!b) return "—";
+    if (b > 1e9) return (b / 1e9).toFixed(2) + " GB";
+    if (b > 1e6) return (b / 1e6).toFixed(1) + " MB";
+    return Math.round(b / 1e3) + " KB";
+  };
+
+  function toast(msg, bad = false) {
+    const el = $("#toast");
+    el.textContent = msg;
+    el.classList.toggle("bad", !!bad);
+    el.classList.add("show");
+    clearTimeout(state.timers.toast);
+    state.timers.toast = setTimeout(() => el.classList.remove("show"), 3600);
+  }
+
+  /* ------------------------------------------------------------------ meta */
+  async function loadMeta(opts = {}) {
+    const restore = opts.restore !== false;
+    const preselect = Array.isArray(opts.select) && opts.select.length ? opts.select : null;
+    let meta;
+    try {
+      const res = await fetch("/api/meta", { cache: "no-store" });
+      meta = await res.json();
+    } catch (err) {
+      $("#enginePill").innerHTML = '<span class="led"></span>server unreachable';
+      return;
+    }
+    state.meta = meta;
+    const prevEncoder = $("#encoder").value;
+    const prevModel = $("#model").value;
+
+    const engine = $("#enginePill");
+    const llm = meta.llm || {};
+    if (llm.gemini && llm.provider !== "ollama") {
+      engine.innerHTML = `<span class="led" style="background:#67c48a"></span>gemini · ${esc(llm.model)}`;
+      engine.title = "Gemini writes the script first; Ollama and the built-in story are the fallbacks.";
+    } else if (meta.models && meta.models.length) {
+      engine.innerHTML = `<span class="led" style="background:#67c48a"></span>ollama · ${esc(meta.models[0])}`;
+      engine.title = "Installed models: " + meta.models.join(", ");
+    } else {
+      engine.innerHTML = '<span class="led" style="background:#e8a33d"></span>ollama offline · fallback story';
+      engine.title = "Start Ollama to let the LLM write storyboards.";
+    }
+
+    // encoders
+    const enc = $("#encoder");
+    const encLabels = {
+      auto: "Auto (best hardware)",
+      h264_nvenc: "NVIDIA NVENC",
+      h264_amf: "AMD AMF",
+      h264_qsv: "Intel QuickSync",
+      libx264: "CPU libx264",
+    };
+    enc.innerHTML = (meta.encoders || ["auto"]).map((e) =>
+      `<option value="${esc(e)}">${esc(encLabels[e] || e)}</option>`).join("");
+
+    // models
+    const model = $("#model");
+    model.innerHTML = '<option value="">Auto (best installed)</option>' +
+      (meta.models || []).map((m) => `<option value="${esc(m)}">${esc(m)}</option>`).join("");
+
+    // storyboards
+    const sb = $("#storyboard");
+    const files = meta.storyboards || [];
+    sb.innerHTML = files.length
+      ? files.map((f) => `<option value="${esc(f)}">${esc(f.replace(/^stories\//, ""))}</option>`).join("")
+      : '<option value="">no storyboards found</option>';
+
+    const draftRows = state.draft && state.draft.cast ? state.draft.cast : null;
+    buildCast(meta, draftRows ? null : preselect, draftRows);
+    renderVoiceLib();
+    if (restore) restoreState();
+    syncCast();
+    renderIdeas(state.ideas.length ? state.ideas : currentIdeas());
+    updateDerived();
+    updateSteps();
+  }
+
+  /* --------------------------------------------------------------- ideas */
+  function currentIdeas() {
+    const shelf = (state.meta && state.meta.ideas && state.meta.ideas[state.lang]) || [];
+    return shelf;
+  }
+
+  function renderIdeas(list) {
+    const box = $("#ideaCards");
+    if (!box) return;
+    const source = Array.isArray(list) && list.length ? list : currentIdeas();
+    state.ideas = source.slice();
+    const shown = state.ideaShowAll ? source : source.slice(0, 4);
+    if (!shown.length) {
+      box.innerHTML = '<p class="note">No saved ideas. Write your own below.</p>';
+      return;
+    }
+    const chosen = $("#idea").value.trim();
+    box.innerHTML = shown.map((idea, i) => {
+      const on = chosen && (chosen === idea.logline || chosen === idea.title);
+      return `<button type="button" class="ideacard${on ? " on" : ""}" data-idx="${i}">
+        <b>${esc(idea.title)}</b>
+        <span>${esc(idea.logline)}</span>
+        ${idea.twist ? `<em>Twist: ${esc(idea.twist)}</em>` : ""}
+      </button>`;
+    }).join("");
+    $$("#ideaCards .ideacard").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idea = shown[Number(btn.dataset.idx)];
+        if (!idea) return;
+        invalidateDraft();
+        $("#idea").value = idea.logline;
+        if (!$("#style").value.trim()) {
+          $("#style").value = "family suspense, warm household, rising tension, sharp twist";
+        }
+        setSource("idea");
+        $$("#ideaCards .ideacard").forEach((b) => b.classList.toggle("on", b === btn));
+        updateDerived();
+        updateSteps();
+        saveState();
+        toast(`Story picked: ${idea.title}`);
+      });
+    });
+    const more = $("#showAllIdeas");
+    if (more) {
+      more.textContent = state.ideaShowAll ? "Show less" : "Show all";
+      more.style.display = source.length > 4 ? "" : "none";
+    }
+  }
+
+  async function loadIdeas() {
+    if (state.ideaBusy) return;
+    state.ideaBusy = true;
+    const btn = $("#moreIdeas");
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "✨ Thinking…";
+    $("#ideaNote").textContent = `Asking ${writerLabel()}…`;
+    try {
+      const res = await fetch("/api/ideas", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          language: state.lang,
+          use_llm: true,
+          model: $("#model").value || null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.message || `HTTP ${res.status}`);
+      state.ideaShowAll = false;
+      renderIdeas(data.ideas || []);
+      $("#ideaNote").textContent = data.source === "llm"
+        ? `Fresh ideas from ${writerLabel()}`
+        : "Saved ideas (the model is offline)";
+    } catch (err) {
+      toast(`Could not fetch ideas: ${err.message}`, true);
+      $("#ideaNote").textContent = "Saved ideas";
+    } finally {
+      state.ideaBusy = false;
+      btn.disabled = false;
+      btn.textContent = label;
+    }
+  }
+
+  function updateSteps() {
+    const rail = $$("#stepRail li");
+    if (!rail.length) return;
+    const hasStory = !!(
+      $("#idea").value.trim() ||
+      $("#script").value.trim() ||
+      (state.source === "storyboard" && $("#storyboard").value)
+    );
+    const hasCast = $("#autoCast").checked ||
+      $$(".castcard").some((c) => c.querySelector(".cast-on").checked);
+    const needsVoice = state.draft && !state.draft.picked;
+    let active = 0;
+    if (hasStory) active = 1;
+    if (hasStory && hasCast && !needsVoice) active = 2;
+    rail.forEach((li, i) => {
+      li.classList.toggle("done", i < active);
+      li.classList.toggle("on", i === active);
+    });
+  }
+
+  /* --------------------------------------------------------- voice upload */
+  async function refreshVoices() {
+    try {
+      const res = await fetch("/api/voices", { cache: "no-store" });
+      const data = await res.json();
+      if (!data.ok || !state.meta) return;
+      state.meta.voice_catalog = data.voices || [];
+      renderVoiceLib();
+      const keepOn = $$(".castcard")
+        .filter((c) => c.querySelector(".cast-on").checked)
+        .map((c) => c.dataset.char);
+      const draftRows = state.draft && state.draft.cast ? state.draft.cast : null;
+      buildCast(state.meta, draftRows ? null : keepOn, draftRows);
+    } catch (err) { /* keep the old catalog */ }
+  }
+
+  async function uploadVoice() {
+    const file = $("#uploadFile").files[0];
+    const note = $("#uploadNote");
+    const btn = $("#uploadBtn");
+    if (!file) {
+      toast("Choose a WAV recording first.", true);
+      return;
+    }
+    const name = $("#uploadName").value.trim() || file.name.replace(/\.wav$/i, "");
+    btn.disabled = true;
+    note.textContent = "Saving the clip…";
+    try {
+      const query = new URLSearchParams({
+        name,
+        gender: $("#uploadGender").value,
+        age: $("#uploadAge").value,
+        language: state.lang === "hinglish" ? "hi" : state.lang,
+      });
+      const res = await fetch(`/api/voice-upload?${query}`, {
+        method: "POST",
+        headers: { "Content-Type": "audio/wav" },
+        body: await file.arrayBuffer(),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.message || `HTTP ${res.status}`);
+      note.textContent = data.message || "Voice added to your library.";
+      toast(data.message || "Voice added to your library.");
+      $("#uploadFile").value = "";
+      $("#uploadName").value = "";
+      await refreshVoices();
+      if (data.voice && data.voice.id) previewVoice(data.voice.id, null);
+    } catch (err) {
+      note.textContent = "Could not add that voice.";
+      toast(`Upload failed: ${err.message}`, true);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  function voiceCatalog() {
+    return (state.meta && state.meta.voice_catalog) || [];
+  }
+
+  function renderVoiceLib() {
+    const box = $("#voiceLib");
+    if (!box) return;
+    const catalog = voiceCatalog();
+    if (!catalog.length) {
+      box.innerHTML = '<p class="note">No cloned voices found yet.</p>';
+      return;
+    }
+    box.innerHTML = catalog.map((v) => `
+      <button type="button" class="voicechip" data-voice="${esc(v.id)}" title="${esc(v.description)}">
+        <span class="vname">${esc(v.label)}</span>
+        <span class="vmeta">${esc(v.description)}</span>
+        <span class="vplay">▶</span>
+      </button>`).join("");
+    $$("#voiceLib .voicechip").forEach((btn) => {
+      btn.addEventListener("click", () => previewVoice(btn.dataset.voice, btn));
+    });
+  }
+
+  function catalogIdFor(c) {
+    const catalog = voiceCatalog();
+    const norm = (p) => String(p || "").replace(/\\/g, "/").toLowerCase();
+    const wav = norm(c.xtts_speaker_wav);
+    if (wav) {
+      const hit = catalog.find((v) => norm(v.wav) === wav);
+      if (hit) return hit.id;
+    }
+    const speaker = String(c.xtts_speaker || "").toLowerCase();
+    if (speaker) {
+      const hit = catalog.find((v) => v.engine === "xtts" && String(v.speaker || "").toLowerCase() === speaker);
+      if (hit) return hit.id;
+    }
+    return "";
+  }
+
+  function buildCast(meta, preselect = null, rows = null) {
+    const wrap = $("#castwrap");
+    wrap.innerHTML = "";
+    const narratorSlot = $("#narratorSlot");
+    if (narratorSlot) narratorSlot.innerHTML = "";
+    const chars = Array.isArray(rows) && rows.length ? rows : (meta.characters || []);
+    const en = meta.voices?.en || [];
+    const hi = meta.voices?.hi || [];
+    const xttsVoices = meta.xtts_voices || {};
+    const xttsCustom = meta.xtts_custom || [];
+    const catalog = meta.voice_catalog || [];
+    const pick = preselect ? new Set(preselect) : null;
+    const DEFAULT_CAST = ["elder_man", "villager_ramu", "villager_shyam"];
+    const defaults = DEFAULT_CAST.filter((n) => (meta.characters || []).some((c) => c.name === n));
+
+    const groups = { female: [], male: [], other: [] };
+    catalog.forEach((v) => {
+      const key = v.gender === "female" ? "female" : v.gender === "male" ? "male" : "other";
+      groups[key].push(v);
+    });
+    const voiceOptions = (current) => {
+      let html = '<option value="">Auto (rig default)</option>';
+      [["Female voices", groups.female], ["Male voices", groups.male], ["Other voices", groups.other]]
+        .forEach(([label, list]) => {
+          if (!list.length) return;
+          html += `<optgroup label="${label}">` + list.map((v) =>
+            `<option value="${esc(v.id)}">${esc(v.label)} — ${esc(v.description)}</option>`).join("") + "</optgroup>";
+        });
+      return html;
+    };
+
+    /* The storyteller is not a character on stage - it only reads narration.
+       Its own card keeps that voice easy to find in step 2. */
+    const narratorCurrent = state.narratorVoice
+      || (state.draft && state.draft.narrator && chars.some((c) => c.name === state.draft.narrator)
+        ? `char:${state.draft.narrator}` : "");
+    const nCard = document.createElement("div");
+    nCard.className = "narratorcard";
+    nCard.dataset.char = "__narrator";
+    const charOptions = chars.length
+      ? `<optgroup label="Same voice as">` + chars.map((c) =>
+          `<option value="char:${esc(c.name)}">${esc(c.display_name || c.name)}</option>`).join("") + `</optgroup>`
+      : "";
+    const voiceOpts = catalog.length
+      ? `<optgroup label="A separate voice">` + catalog.map((v) =>
+          `<option value="voice:${esc(v.id)}">${esc(v.label)} — ${esc(v.description)}</option>`).join("") + `</optgroup>`
+      : "";
+    nCard.innerHTML = `
+      <div class="casthead">
+        <span class="dot"></span>
+        <span class="castname"><b>कथावाचक</b><small>Storyteller — reads the narration between scenes</small></span>
+        <span class="badge note">narrator</span>
+      </div>
+      <div class="voicepickrow">
+        <label>Voice<select class="voicepick" id="narratorVoice">
+          <option value="">Auto (first woman who speaks)</option>
+          ${charOptions}${voiceOpts}
+        </select></label>
+        <label>Pace<input id="narratorPace" type="number" min="0.6" max="1.4" step="0.01" value="1.00"></label>
+        <button type="button" class="previewbtn" id="narratorPreview" title="Play a sample of the storyteller voice" aria-label="Preview narrator voice">▶</button>
+      </div>`;
+    if (narratorSlot) narratorSlot.appendChild(nCard);
+    else wrap.appendChild(nCard);
+    const nSel = nCard.querySelector("#narratorVoice");
+    const nPace = nCard.querySelector("#narratorPace");
+    const nPrev = nCard.querySelector("#narratorPreview");
+    nSel.value = narratorCurrent;
+    nPace.value = Number(state.narratorPace || 1).toFixed(2);
+    const narratorId = () => (nSel.value.startsWith("voice:") ? nSel.value.slice(6) : "");
+    const syncNarratorPreview = () => {
+      nPrev.dataset.voice = narratorId();
+      nPace.disabled = !nSel.value.startsWith("voice:");
+    };
+    syncNarratorPreview();
+    nSel.addEventListener("change", () => {
+      state.narratorVoice = nSel.value;
+      const entry = catalog.find((v) => v.id === narratorId());
+      if (entry) {
+        nPace.value = Number(entry.pace || 1).toFixed(2);
+        state.narratorPace = Number(nPace.value) || 1;
+      }
+      syncNarratorPreview();
+      saveState();
+    });
+    nPace.addEventListener("input", () => {
+      state.narratorPace = Math.min(1.4, Math.max(0.6, Number(nPace.value) || 1));
+      saveState();
+    });
+    nPrev.addEventListener("click", (ev) => {
+      let id = narratorId();
+      if (!id) {
+        const name = nSel.value.startsWith("char:") ? nSel.value.slice(5) : "";
+        const row = chars.find((c) => c.name === name);
+        id = name ? (state.castPick[name] || (row ? catalogIdFor(row) : "")) : "";
+      }
+      if (!id) return toast("Pick a storyteller voice first, then press ▶.");
+      previewVoice(id, ev.currentTarget);
+    });
+
+    chars.forEach((c, index) => {
+      const card = document.createElement("div");
+      card.className = rows ? "castcard locked" : "castcard";
+      card.dataset.char = c.name;
+      card.style.setProperty("--accent", c.accent || "#e8a33d");
+      const checked = rows
+        ? true
+        : (pick
+          ? pick.has(c.name)
+          : (defaults.length ? defaults.includes(c.name) : index < 3));
+      const currentId = state.castPick[c.name] || catalogIdFor(c);
+      card.innerHTML = `
+        <div class="casthead">
+          <label class="chk"><input type="checkbox" class="cast-on" ${checked ? "checked" : ""} aria-label="Include ${esc(c.display_name)}"></label>
+          <span class="dot"></span>
+          <span class="castname"><b>${esc(c.display_name)}</b><small>${esc(c.description || c.name)}</small></span>
+          <span class="badge note">${index === 0 ? "lead" : (rows ? "story" : "cast")}</span>
+        </div>
+        <div class="voicepickrow">
+          <label>Voice<select class="voicepick">${voiceOptions()}</select></label>
+          <label>Pace<input name="speed" type="number" min="0.6" max="1.4" step="0.01" value="${Number(c.speed ?? 1).toFixed(2)}"></label>
+          <button type="button" class="previewbtn" title="Play a sample of this voice" aria-label="Preview voice">▶</button>
+        </div>
+        <details class="adv">
+          <summary>Fine tune</summary>
+          <div class="voicerow">
+            <label>EN voice<select name="voice_en"></select></label>
+            <label>HI voice<select name="voice_hi"></select></label>
+            <label>Pitch<input name="pitch" type="number" min="0.6" max="1.4" step="0.01" value="${Number(c.pitch ?? 1).toFixed(2)}"></label>
+            <label>Engine<select name="engine">
+              <option value="">Auto</option>
+              <option value="chatterbox">Chatterbox (clone)</option>
+              <option value="xtts">XTTS (natural)</option>
+              <option value="kokoro">Kokoro (fast)</option>
+            </select></label>
+          </div>
+          <div class="voicerow xttsrow">
+            <label style="grid-column:1/-1">Speaker / reference WAV<select name="xtts_speaker"></select></label>
+          </div>
+        </details>`;
+      const voiceSel = card.querySelector(".voicepick");
+      const enSel = card.querySelector('[name="voice_en"]');
+      const hiSel = card.querySelector('[name="voice_hi"]');
+      const opts = (list, current) => {
+        const set = new Set(list.filter(Boolean));
+        if (current) set.add(current);
+        return `<option value="">rig default</option>` + [...set].sort()
+          .map((v) => `<option value="${esc(v)}">${esc(v)}</option>`).join("");
+      };
+      enSel.innerHTML = opts(en, c.voice_en);
+      hiSel.innerHTML = opts(hi, c.voice_hi);
+      enSel.value = c.voice_en || "";
+      hiSel.value = c.voice_hi || "";
+
+      const engineSel = card.querySelector('[name="engine"]');
+      engineSel.value = c.engine_override || c.voice_engine || "";
+
+      const xttsSel = card.querySelector('[name="xtts_speaker"]');
+      const groupOpts = (label, list) => (list && list.length)
+        ? `<optgroup label="${esc(label)}">` + list
+          .map((v) => `<option value="${esc(v)}">${esc(v)}</option>`).join("") + "</optgroup>"
+        : "";
+      const currentX = c.xtts_speaker || "";
+      const currentWav = c.xtts_speaker_wav || "";
+      let xttsHtml = '<option value="">rig default</option>';
+      xttsHtml += groupOpts("Male voices", xttsVoices.male);
+      xttsHtml += groupOpts("Female voices", xttsVoices.female);
+      if (xttsCustom.length) {
+        xttsHtml += `<optgroup label="My cloned voices">` + xttsCustom
+          .map((v) => `<option value="wav|${esc(v.path)}">${esc(v.name)}</option>`)
+          .join("") + "</optgroup>";
+      }
+      if (currentX && !(xttsVoices.all || []).includes(currentX)) {
+        xttsHtml += `<option value="${esc(currentX)}">${esc(currentX)} (current)</option>`;
+      }
+      if (currentWav && !xttsCustom.some((v) => v.path === currentWav)) {
+        const base = currentWav.split(/[\\/]/).pop().replace(/\.wav$/i, "");
+        xttsHtml += `<option value="wav|${esc(currentWav)}">${esc(base)} (current)</option>`;
+      }
+      xttsSel.innerHTML = xttsHtml;
+      xttsSel.value = currentWav ? `wav|${currentWav}` : currentX;
+
+      voiceSel.value = currentId;
+      card.querySelector(".previewbtn").dataset.voice = currentId;
+
+      voiceSel.addEventListener("change", () => {
+        state.castPick[c.name] = voiceSel.value;
+        if (state.draft) state.draft.picked = true;
+        const entry = catalog.find((v) => v.id === voiceSel.value);
+        if (entry) {
+          card.querySelector('[name="speed"]').value = entry.pace || 1;
+          engineSel.value = entry.engine || "";
+        }
+        card.querySelector(".previewbtn").dataset.voice = voiceSel.value;
+        saveState();
+        updateSteps();
+      });
+
+      card.querySelector(".previewbtn").addEventListener("click", (ev) => {
+        const id = ev.currentTarget.dataset.voice || voiceSel.value;
+        if (!id) {
+          toast("Pick a voice from the list first, then press ▶.");
+          return;
+        }
+        previewVoice(id, ev.currentTarget);
+      });
+
+      card.querySelector(".cast-on").addEventListener("change", () => {
+        syncCast();
+        saveState();
+        updateSteps();
+      });
+      wrap.appendChild(card);
+    });
+    syncCast();
+  }
+
+  /* ------------------------------------------------------------- show cast */
+  function draftBar(draft) {
+    const bar = $("#castDraftBar");
+    const ready = !!(draft && draft.cast && draft.cast.length);
+    bar.classList.toggle("ready", ready);
+    $("#clearCast").style.display = ready ? "" : "none";
+    if (ready) {
+      const scenes = draft.sceneCount ? ` · ${draft.sceneCount} scene${draft.sceneCount === 1 ? "" : "s"}` : "";
+      $("#castDraftTitle").textContent = `✓ ${draft.title || "Story cast"}`;
+      $("#castDraftNote").textContent =
+        `${draft.cast.length} character${draft.cast.length === 1 ? "" : "s"}${scenes} — pick a voice for each in step 2`;
+      $("#showCast").textContent = "↻ Rebuild cast";
+    } else {
+      $("#castDraftTitle").textContent = "Cast";
+      $("#castDraftNote").textContent = "Write the story once, then see who will act in it and pick each voice.";
+      $("#showCast").textContent = "🎭 Show cast";
+    }
+  }
+
+  function applyDraft(draft, opts = {}) {
+    if (!draft || !draft.cast || !draft.cast.length) return;
+    if (draft.picked === undefined) draft.picked = false;
+    state.draft = draft;
+    $("#autoCast").checked = false;
+    if (!opts.silent) {
+      state.narratorVoice = draft.narrator ? `char:${draft.narrator}` : "";
+    }
+    buildCast(state.meta, null, draft.cast);
+    $("#castAdvanced").open = true;
+    $("#castAdvSummary").textContent = "Voices for this story's cast";
+    $("#castAdvNote").textContent = "Pick a voice for each character. Press ▶ to hear a Hindi sample.";
+    draftBar(draft);
+    updateSteps();
+    saveState();
+    if (!opts.silent) {
+      toast(`Cast ready: ${draft.cast.length} characters. Pick their voices in step 2.`);
+      const step = document.getElementById("step2");
+      if (step) step.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+
+  function invalidateDraft() {
+    if (!state.draft) return;
+    state.draft = null;
+    state.castPick = {};
+    $("#autoCast").checked = true;
+    if (state.meta) buildCast(state.meta);
+    $("#castAdvSummary").textContent = "Lock the cast / assign a voice (optional)";
+    $("#castAdvNote").textContent = "Every character already gets a fitting voice. Change one here only when you want a particular voice for a role.";
+    $("#castAdvanced").open = false;
+    draftBar(null);
+    syncCast();
+    saveState();
+  }
+
+  async function showCast() {
+    if (!state.meta) return toast("Still loading the dashboard. Try again in a moment.", true);
+    if (state.draft && !confirm("Rebuild the cast? Your voice picks will reset.")) {
+      return;
+    }
+    const btn = $("#showCast");
+    const base = state.draft && state.draft.base ? state.draft.base : {
+      source: state.source,
+      idea: $("#idea").value.trim(),
+      script: $("#script").value.trim(),
+      storyboard: $("#storyboard").value,
+      auto_cast: $("#autoCast").checked,
+      cast: $("#autoCast").checked
+        ? []
+        : $$(".castcard").filter((c) => c.querySelector(".cast-on").checked).map((c) => c.dataset.char),
+    };
+    if (base.source === "idea" && !base.idea) return toast("Write a story idea first.", true);
+    if (base.source === "script" && !base.script) return toast("Paste a script first.", true);
+    if (base.source === "storyboard" && !base.storyboard) return toast("Choose a storyboard first.", true);
+
+    const p = payload();
+    const old = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = base.source === "storyboard" ? "🎭 Reading cast…" : "✍️ Writing story…";
+    $("#castDraftNote").textContent = base.source === "storyboard"
+      ? "Reading the storyboard and preparing its cast."
+      : "Writing the story, then drawing and voicing the cast. This can take a minute.";
+    try {
+      const res = await fetch("/api/cast-draft", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          source: base.source,
+          idea: base.idea,
+          script: base.script,
+          storyboard: base.storyboard,
+          language: p.language,
+          scenes: p.scenes,
+          target_seconds: p.target_seconds,
+          cast: base.auto_cast ? [] : base.cast,
+          auto_cast: base.auto_cast,
+          style: p.style,
+          model: p.model,
+          auto_script: p.auto_script,
+          no_llm: !p.auto_script,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.message || `HTTP ${res.status}`);
+      const draft = {
+        storyboard: data.storyboard,
+        title: data.title,
+        language: data.language,
+        sceneCount: (data.scenes || []).length,
+        narrator: data.narrator || "",
+        cast: data.cast || [],
+        base,
+      };
+      applyDraft(draft);
+      if (data.output_name && ["", "dashboard_story"].includes($("#outname").value.trim())) {
+        $("#outname").value = data.output_name;
+      }
+      saveState();
+    } catch (err) {
+      toast(`Could not show the cast: ${err.message}`, true);
+      draftBar(state.draft);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = state.draft ? "↻ Rebuild cast" : old;
+    }
+  }
+
+  async function previewVoice(id, button) {
+    const entry = voiceCatalog().find((v) => v.id === id);
+    if (!entry) return;
+    const player = $("#voicePlayer");
+    const chip = button && button.classList.contains("voicechip");
+    if (button) {
+      if (state.previewBusy) return;
+      state.previewBusy = id;
+      button.disabled = true;
+      if (chip) button.classList.add("playing");
+      else button.textContent = "…";
+    }
+    try {
+      if (entry.preview_url) {
+        player.src = entry.preview_url;
+        await player.play().catch(() => {});
+        return;
+      }
+      const res = await fetch("/api/voice-preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ voice_id: id, language: "hi" }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.message || `HTTP ${res.status}`);
+      entry.preview_url = data.url;
+      player.src = data.url;
+      await player.play().catch(() => {});
+    } catch (err) {
+      toast(`Voice preview failed: ${err.message}`, true);
+    } finally {
+      if (button) {
+        state.previewBusy = "";
+        button.disabled = false;
+        if (chip) button.classList.remove("playing");
+        else button.textContent = "▶";
+      }
+    }
+  }
+
+  function syncCast() {
+    const auto = $("#autoCast").checked;
+    const cards = $$(".castcard");
+    let on = 0;
+    cards.forEach((card) => {
+      const checked = card.querySelector(".cast-on").checked;
+      if (checked) on++;
+      card.classList.toggle("on", checked && !auto);
+      card.style.opacity = auto ? "0.5" : "";
+      card.style.pointerEvents = auto ? "none" : "";
+      card.querySelectorAll(".voicepickrow, .adv").forEach((row) => row.classList.toggle("off", !checked));
+      card.querySelectorAll(".voicepickrow select, .voicepickrow input, .adv select, .adv input, .previewbtn")
+        .forEach((el) => { el.disabled = !checked || auto; });
+    });
+    const total = cards.length;
+    $("#castCount").textContent = state.draft
+      ? `Cast from “${state.draft.title}” · pick a voice for each`
+      : (auto
+        ? `Auto cast · ${total} villagers ready, new ones drawn from the story`
+        : (on
+          ? "Voices are matched to each character automatically"
+          : "pick at least one character in the optional panel"));
+    $("#castCount").dataset.count = `${on}/${total}`;
+    $("#autoCastRow").style.display = state.draft ? "none" : "";
+    if (state.draft) {
+      const bank = state.lang === "hi" ? "Hindi" : state.lang === "hinglish" ? "Hinglish" : "English";
+      $("#voiceHint").textContent = `Story cast · ${bank} voices`;
+    }
+    const narrateOn = $("#narrate").checked;
+    const nSel = $("#narratorVoice");
+    if (nSel) {
+      nSel.disabled = !narrateOn;
+      const nCard = nSel.closest(".narratorcard");
+      if (nCard) nCard.style.opacity = narrateOn ? "" : "0.45";
+    }
+    // Which voice bank is active for the current language.
+    const hindi = state.lang === "hi";
+    cards.forEach((card) => {
+      card.querySelector('[name="voice_en"]').style.opacity = hindi ? .45 : 1;
+      card.querySelector('[name="voice_hi"]').style.opacity = hindi ? 1 : .45;
+    });
+    updateSteps();
+  }
+
+  /* ------------------------------------------------------- character factory */
+  async function createCast() {
+    const btn = $("#castBtn");
+    const note = $("#castNote");
+    const count = Number($("#castHowMany").value);
+    const descriptions = $("#castDesc").value
+      .split("\n").map((line) => line.trim()).filter(Boolean);
+    if (descriptions.length && descriptions.length !== count) {
+      toast(`You wrote ${descriptions.length} description${descriptions.length === 1 ? "" : "s"} for ${count} characters — the rest get archetypes.`, true);
+    }
+    btn.disabled = true;
+    note.textContent = `Drawing ${count} puppet rig${count === 1 ? "" : "s"}…`;
+    try {
+      const res = await fetch("/api/cast", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ count, descriptions }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.message || `HTTP ${res.status}`);
+      const names = (data.created || []).map((c) => c.name);
+      const reused = (data.created || []).filter((c) => c.reused).length;
+      note.textContent = `${names.length} ready · ${data.characters} total in the library`;
+      toast(reused
+        ? `${names.length} character${names.length === 1 ? "" : "s"} ready (${reused} reused).`
+        : `${names.length} new character${names.length === 1 ? "" : "s"} added to the cast.`);
+      $("#castDesc").value = "";
+      const keepOn = $$(".castcard").filter((c) => c.querySelector(".cast-on").checked)
+        .map((c) => c.dataset.char);
+      await loadMeta({ select: [...new Set([...keepOn, ...names])], restore: false });
+      document.getElementById("maker").open = false;
+    } catch (err) {
+      note.textContent = "Could not create the cast.";
+      toast(`Cast failed: ${err.message}`, true);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  /* --------------------------------------------------------------- derived */
+  function updateDerived() {
+    const auto = $("#targetAuto").checked;
+    const scenes = Number($("#scenes").value);
+    const target = auto ? 0 : Number($("#target").value);
+    $("#scenesVal").textContent = scenes;
+    $("#target").disabled = auto;
+    $("#targetVal").textContent = auto ? "auto" : `~${fmtTime(target)}`;
+    if (auto) {
+      $("#targetHint").innerHTML =
+        `Let the story decide · about <b>${fmtTime(scenes * 30)}</b> of video in ${scenes} scene${scenes === 1 ? "" : "s"}.`;
+    } else {
+      $("#targetHint").innerHTML =
+        `≈ <b>${fmtTime(target)}</b> of video · ${scenes} scene${scenes === 1 ? "" : "s"} · about ${fmtTime(100 + 4.3 * target)} to make.`;
+    }
+    $("#ideaLen").textContent = `${$("#idea").value.trim().length} characters`;
+    const words = $("#script").value.trim().split(/\s+/).filter(Boolean).length;
+    $("#scriptLen").textContent = `${words} word${words === 1 ? "" : "s"} · ~${Math.round(words / 2.6)} s of speech`;
+    $("#voiceHint").textContent = state.lang === "hi" ? "Hindi voices · Devanagari" :
+      state.lang === "hinglish" ? "Hinglish · English voices" : "English voices";
+    applyStyleChips();
+  }
+
+  function applyStyleChips() {
+    const cur = $("#style").value.trim().toLowerCase();
+    $$("#styleChips .chip").forEach((chip) => {
+      chip.classList.toggle("on", chip.dataset.style.toLowerCase() === cur);
+    });
+  }
+
+  /* ------------------------------------------------------------------ tabs */
+  function setSource(src) {
+    state.source = src;
+    $$("#srcTabs button").forEach((b) => {
+      const on = b.dataset.src === src;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    $$(".tabpane").forEach((p) => p.classList.toggle("on", p.dataset.pane === src));
+    $("#srcHint").textContent = {
+      idea: "tap an idea or write your own",
+      script: "adapts your text",
+      storyboard: "re-render a saved plan",
+    }[src];
+    if (src !== "idea") {
+      const box = $("#ownIdea");
+      if (box) box.open = true;
+    }
+    // Storyboard files carry their own cast/length; those controls are inert.
+    $("#auto").closest(".toggle").style.opacity = src === "storyboard" ? .45 : 1;
+    const len = $("#lengthSlider");
+    if (len) len.style.display = src === "idea" ? "" : "none";
+    updateSteps();
+    saveState();
+  }
+
+  function setLanguage(lang) {
+    state.lang = lang;
+    $$("#langTabs button").forEach((b) => b.classList.toggle("on", b.dataset.lang === lang));
+    syncCast();
+    updateDerived();
+    state.ideaShowAll = false;
+    renderIdeas(currentIdeas());
+    saveState();
+  }
+
+  /* ---------------------------------------------------------------- saving */
+  function saveState() {
+    try {
+      const data = {
+        source: state.source,
+        lang: state.lang,
+        idea: $("#idea").value,
+        script: $("#script").value,
+        storyboard: $("#storyboard").value,
+        auto: $("#auto").checked,
+        captions: $("#captions").checked,
+        ai_bg: $("#ai_bg").checked,
+        xtts: $("#xtts").checked,
+        autoCast: $("#autoCast").checked,
+        storytime: $("#storytime").checked,
+        narrate: $("#narrate").checked,
+        narratorVoice: state.narratorVoice || "",
+        narratorPace: state.narratorPace || 1,
+        force: $("#force").checked,
+        preview: $("#preview").checked,
+        scenes: $("#scenes").value,
+        target: $("#target").value,
+        targetAuto: $("#targetAuto").checked,
+        style: $("#style").value,
+        outname: $("#outname").value,
+        encoder: $("#encoder").value,
+        model: $("#model").value,
+        draft: state.draft,
+        cast: $$(".castcard").map((card) => ({
+          name: card.dataset.char,
+          on: card.querySelector(".cast-on").checked,
+          voice: card.querySelector(".voicepick").value,
+          engine: card.querySelector('[name="engine"]').value,
+          voice_en: card.querySelector('[name="voice_en"]').value,
+          voice_hi: card.querySelector('[name="voice_hi"]').value,
+          xtts_speaker: card.querySelector('[name="xtts_speaker"]').value,
+          speed: card.querySelector('[name="speed"]').value,
+          pitch: card.querySelector('[name="pitch"]').value,
+        })),
+      };
+      localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+    } catch (err) { /* private mode */ }
+  }
+
+  function restoreState() {
+    let data;
+    try { data = JSON.parse(localStorage.getItem(SAVE_KEY) || "null"); } catch (err) { data = null; }
+    if (!data) return;
+    if (data.idea) $("#idea").value = data.idea;
+    if (data.script) $("#script").value = data.script;
+    if (data.outname) $("#outname").value = data.outname;
+    if (data.style !== undefined) $("#style").value = data.style;
+    if (data.scenes) $("#scenes").value = data.scenes;
+    if (data.target) $("#target").value = data.target;
+    $("#targetAuto").checked = !!data.targetAuto;
+    if (typeof data.captions === "boolean") $("#captions").checked = data.captions;
+    if (typeof data.ai_bg === "boolean") $("#ai_bg").checked = data.ai_bg;
+    if (typeof data.xtts === "boolean") $("#xtts").checked = data.xtts;
+    if (typeof data.autoCast === "boolean") $("#autoCast").checked = data.autoCast;
+    if (typeof data.storytime === "boolean") $("#storytime").checked = data.storytime;
+    if (typeof data.narrate === "boolean") $("#narrate").checked = data.narrate;
+    if (typeof data.narratorVoice === "string") state.narratorVoice = data.narratorVoice;
+    if (data.narratorPace !== undefined) state.narratorPace = Number(data.narratorPace) || 1;
+    const nSelRestore = $("#narratorVoice");
+    if (nSelRestore) {
+      nSelRestore.value = state.narratorVoice || "";
+      const nPaceRestore = $("#narratorPace");
+      if (nPaceRestore) nPaceRestore.value = Number(state.narratorPace || 1).toFixed(2);
+      const nPrevRestore = $("#narratorPreview");
+      if (nPrevRestore) {
+        nPrevRestore.dataset.voice =
+          (state.narratorVoice || "").startsWith("voice:") ? state.narratorVoice.slice(6) : "";
+      }
+    }
+    if (typeof data.auto === "boolean") $("#auto").checked = data.auto;
+    if (typeof data.force === "boolean") $("#force").checked = data.force;
+    if (typeof data.preview === "boolean") $("#preview").checked = data.preview;
+    if (data.encoder) {
+      const has = [...$("#encoder").options].some((o) => o.value === data.encoder);
+      if (has) $("#encoder").value = data.encoder;
+    }
+    if (data.model) {
+      const has = [...$("#model").options].some((o) => o.value === data.model);
+      if (has) $("#model").value = data.model;
+    }
+    const cast = new Map((data.cast || []).map((c) => [c.name, c]));
+    $$(".castcard").forEach((card) => {
+      const saved = cast.get(card.dataset.char);
+      if (!saved) return;
+      card.querySelector(".cast-on").checked = !!saved.on;
+      const vSel = card.querySelector(".voicepick");
+      if (vSel && saved.voice !== undefined) {
+        vSel.value = saved.voice || "";
+        card.querySelector(".previewbtn").dataset.voice = vSel.value;
+        state.castPick[card.dataset.char] = vSel.value;
+      }
+      const eSel = card.querySelector('[name="engine"]');
+      if (eSel && saved.engine !== undefined) eSel.value = saved.engine || "";
+      card.querySelector('[name="voice_en"]').value = saved.voice_en || "";
+      card.querySelector('[name="voice_hi"]').value = saved.voice_hi || "";
+      const savedX = card.querySelector('[name="xtts_speaker"]');
+      if (savedX && saved.xtts_speaker !== undefined) savedX.value = saved.xtts_speaker || "";
+      card.querySelector('[name="speed"]').value = saved.speed || "1";
+      card.querySelector('[name="pitch"]').value = saved.pitch || "1";
+    });
+    if (data.storyboard) {
+      const has = [...$("#storyboard").options].some((o) => o.value === data.storyboard);
+      if (has) $("#storyboard").value = data.storyboard;
+    }
+    setLanguage(data.lang || "en");
+    setSource(data.source || "idea");
+    if (data.draft && data.draft.cast && data.draft.cast.length) {
+      applyDraft(data.draft, { silent: true });
+    } else {
+      draftBar(null);
+    }
+    syncCast();
+  }
+
+  /* --------------------------------------------------------------- payload */
+  function payload() {
+    const targetAuto = $("#targetAuto").checked;
+    const autoCast = $("#autoCast").checked;
+    const voices = {};
+    const cast = [];
+    $$(".castcard").forEach((card) => {
+      const on = card.querySelector(".cast-on").checked;
+      if (!on) return;
+      cast.push(card.dataset.char);
+      const entry = {};
+      const pickId = card.querySelector(".voicepick").value;
+      const picked = pickId ? voiceCatalog().find((v) => v.id === pickId) : null;
+      if (picked) {
+        entry.engine_override = picked.engine || "";
+        if (picked.speaker) entry.xtts_speaker = picked.speaker;
+        if (picked.wav) entry.xtts_speaker_wav = picked.wav;
+        entry.voice_engine = "auto";
+      } else {
+        const vEn = card.querySelector('[name="voice_en"]').value;
+        const vHi = card.querySelector('[name="voice_hi"]').value;
+        const vX = card.querySelector('[name="xtts_speaker"]').value;
+        if (vEn) entry.voice_en = vEn;
+        if (vHi) entry.voice_hi = vHi;
+        if (vX) {
+          if (vX.startsWith("wav|")) {
+            const wavPath = vX.slice(4);
+            const wavName = wavPath.split(/[\\/]/).pop().replace(/\.wav$/i, "");
+            entry.xtts_speaker = wavName;
+            entry.xtts_speaker_wav = wavPath;
+          } else {
+            entry.xtts_speaker = vX;
+            entry.xtts_speaker_wav = "";
+          }
+          entry.voice_engine = "xtts";
+        }
+        const engine = card.querySelector('[name="engine"]').value;
+        if (engine) entry.engine_override = engine;
+      }
+      const speed = parseFloat(card.querySelector('[name="speed"]').value);
+      const pitch = parseFloat(card.querySelector('[name="pitch"]').value);
+      if (!Number.isNaN(speed)) entry.speed = speed;
+      if (!Number.isNaN(pitch)) entry.pitch = pitch;
+      if (Object.keys(entry).length) voices[card.dataset.char] = entry;
+    });
+
+    const draft = state.draft;
+    return {
+      source: draft ? "storyboard" : state.source,
+      idea: $("#idea").value.trim(),
+      script: $("#script").value.trim(),
+      storyboard: draft ? draft.storyboard : $("#storyboard").value,
+      language: state.lang,
+      auto_script: $("#auto").checked,
+      scenes: Number($("#scenes").value),
+      target_seconds: targetAuto ? null : Number($("#target").value),
+      cast: autoCast ? [] : cast,
+      auto_cast: autoCast,
+      voices,
+      style: $("#style").value.trim(),
+      captions: $("#captions").checked,
+      ai_backgrounds: $("#ai_bg").checked,
+      use_xtts: $("#xtts").checked,
+      storytime: $("#storytime").checked,
+      narrate: $("#narrate").checked,
+      narrator: (state.narratorVoice || "").startsWith("char:") ? state.narratorVoice.slice(5) : "",
+      narrator_voice: (state.narratorVoice || "").startsWith("voice:") ? state.narratorVoice.slice(6) : "",
+      narrator_speed: (state.narratorVoice || "").startsWith("voice:") ? (Number(state.narratorPace) || 1) : null,
+      preview_only: $("#preview").checked,
+      force: $("#force").checked,
+      encoder: $("#encoder").value,
+      model: $("#model").value,
+      output_name: $("#outname").value.trim() || "dashboard_story",
+    };
+  }
+
+  /* -------------------------------------------------------------- commands */
+  async function startJob() {
+    const p = payload();
+    if (p.source === "idea" && !p.idea) return toast("Write a story idea first.", true);
+    if (p.source === "script" && !p.script) return toast("Paste a script first.", true);
+    if (p.source === "storyboard" && !p.storyboard) return toast("No storyboard selected.", true);
+    if (!p.auto_cast && !p.cast.length && !state.draft) {
+      return toast("Pick at least one character, or turn auto-cast back on.", true);
+    }
+
+    $("#startBtn").disabled = true;
+    try {
+      const res = await fetch("/api/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(p),
+      });
+      const data = await res.json();
+      if (!data.ok) {
+        toast(data.message || "Could not start.", true);
+        $("#startBtn").disabled = false;
+        return;
+      }
+      state.since = 0;
+      resetLog();
+      toast(data.message || "Started.");
+      poll();
+    } catch (err) {
+      toast("Could not reach the dashboard server.", true);
+      $("#startBtn").disabled = false;
+    }
+  }
+
+  async function stopJob() {
+    $("#stopBtn").disabled = true;
+    try {
+      const res = await fetch("/api/stop", { method: "POST" });
+      const data = await res.json();
+      toast(data.message || (data.ok ? "Stopping" : "Nothing to stop"), !data.ok);
+    } catch (err) {
+      toast("Could not reach the dashboard server.", true);
+    }
+  }
+
+  async function killAll() {
+    if (!confirm("Stop the render, ComfyUI and both voice workers?")) return;
+    const btn = $("#killBtn");
+    btn.disabled = true;
+    try {
+      const res = await fetch("/api/kill-all", { method: "POST" });
+      const data = await res.json();
+      toast(data.message || (data.ok ? "Stopped" : "Nothing to stop"), !data.ok);
+    } catch (err) {
+      toast("Could not reach the dashboard server.", true);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function cleanGenerated() {
+    if (!confirm("Delete every workdir, AI background and ComfyUI image/video? Finished MP4s are kept.")) return;
+    const btn = $("#cleanBtn");
+    btn.disabled = true;
+    try {
+      const res = await fetch("/api/cleanup", { method: "POST" });
+      const data = await res.json();
+      toast(data.message || (data.ok ? "Cleaned" : "Nothing to clean"), !data.ok);
+    } catch (err) {
+      toast("Could not reach the dashboard server.", true);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function draftScript() {
+    const idea = $("#idea").value.trim();
+    if (!idea) return toast("Write an idea first — the draft starts from it.", true);
+    const btn = $("#draft");
+    const old = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "✍️ Writing…";
+    const p = payload();
+    try {
+      const res = await fetch("/api/draft", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          idea, language: p.language, scenes: p.scenes,
+          target_seconds: p.target_seconds, cast: p.cast, style: p.style,
+          model: p.model,
+        }),
+      });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.message || "Draft failed.");
+      invalidateDraft();
+      $("#script").value = data.script;
+      setSource("script");
+      updateDerived();
+      saveState();
+      toast(`Drafted “${data.title}” · ${data.scenes} scenes. Edit it, then generate.`);
+    } catch (err) {
+      toast(String(err.message || err), true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = old;
+    }
+  }
+
+  /* ------------------------------------------------------------------- log */
+  function resetLog() {
+    const log = $("#log");
+    log.innerHTML = "";
+    state.logCount = 0;
+    $("#logCount").textContent = "0 lines";
+  }
+
+  function appendLogs(rows) {
+    if (!rows || !rows.length) return;
+    const log = $("#log");
+    if (state.logCount === 0) log.innerHTML = "";
+    const nearBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 40;
+    const frag = document.createDocumentFragment();
+    rows.forEach((row) => {
+      const el = document.createElement("div");
+      const lvl = (row.level || "INFO").toUpperCase();
+      el.className = "l " + (
+        lvl === "ERROR" || lvl === "CRITICAL" ? "err" :
+        lvl === "WARNING" ? "warn" :
+        lvl === "DEBUG" ? "dbg" :
+        lvl === "COMMAND" ? "cmd" : ""
+      );
+      el.textContent = row.text;
+      frag.appendChild(el);
+      state.logCount++;
+    });
+    log.appendChild(frag);
+    while (log.childElementCount > 2200) log.removeChild(log.firstElementChild);
+    $("#logCount").textContent = `${state.logCount} lines`;
+    if ($("#autoScroll").checked && nearBottom) log.scrollTop = log.scrollHeight;
+  }
+
+  /* ---------------------------------------------------------------- status */
+  function setStatePill(jobState) {
+    const pill = $("#statePill");
+    pill.className = "pill state " + jobState;
+    $("#stateText").textContent = jobState;
+    $("#statusCard").classList.toggle("running", jobState === "running" || jobState === "stopping");
+    $("#stage").classList.toggle("busy", jobState === "running" || jobState === "stopping");
+    state.jobState = jobState;
+  }
+
+  function renderStatus(st) {
+    if (!st) return;
+    setStatePill(st.state || "idle");
+    appendLogs(st.logs);
+    if (typeof st.log_next === "number") state.since = st.log_next;
+
+    $("#stageText").textContent = st.stage || "Idle";
+    const pct = st.state === "done" ? 100 : Math.max(0, Math.min(100, st.percent || 0));
+    $("#barFill").style.width = pct + "%";
+    $("#pctLbl").textContent = pct.toFixed(0) + "%";
+    $("#etaLbl").textContent = st.eta !== null && st.eta !== undefined
+      ? `about ${fmtTime(st.eta)} left` : "";
+    $("#stElapsed").textContent = st.elapsed ? fmtTime(st.elapsed) : "—";
+    $("#stEta").textContent = st.eta !== null && st.eta !== undefined ? fmtTime(st.eta) : "—";
+
+    const scene = st.scene || {};
+    $("#stScene").textContent = scene.total
+      ? `${scene.index || 0}/${scene.total}` : "—";
+    $("#stFrame").textContent = scene.frames
+      ? `${scene.frame || 0}/${scene.frames}` : "—";
+    $("#runId").textContent = st.config?.language ? st.config.language.toUpperCase() : "";
+
+    const busy = st.state === "running" || st.state === "stopping";
+    $("#startBtn").disabled = busy || st.state === "starting";
+    $("#stopBtn").disabled = !busy;
+    $("#showCast").disabled = busy || st.state === "starting";
+
+    if (st.preview_only) {
+      $("#resultHint").textContent = "preview stills";
+    }
+
+    // video
+    if (st.output && st.output.url) {
+      const key = st.output.mtime + ":" + st.output.bytes;
+      if (state.lastOutput !== key) {
+        state.lastOutput = key;
+        const player = $("#player");
+        player.src = st.output.url + "?v=" + encodeURIComponent(st.output.mtime);
+        player.classList.add("show");
+        $("#dlrow").style.display = "flex";
+        $("#resultEmpty").style.display = "none";
+        $("#outName").textContent = st.output.name;
+        const link = $("#dlLink");
+        link.href = st.output.url;
+        link.setAttribute("download", st.output.name);
+        $("#resultHint").textContent = fmtBytes(st.output.bytes) + " · ready";
+      }
+    }
+
+    if (st.manifest) renderManifest(st.manifest);
+    renderStills(st.stills || []);
+  }
+
+  function renderManifest(m) {
+    const rows = [];
+    if (m.title) rows.push(["Title", m.title]);
+    if (m.duration) rows.push(["Duration", Number(m.duration).toFixed(2) + " s"]);
+    if (m.video) rows.push(["Video", `${m.video.width}×${m.video.height} · ${m.video.fps}fps · ${m.video.codec} · ${m.video.pix_fmt}`]);
+    if (m.audio) rows.push(["Audio", `${m.audio.codec} · ${m.audio.sample_rate} Hz · ${m.audio.channels} ch`]);
+    if (m.size_bytes) rows.push(["File size", fmtBytes(m.size_bytes)]);
+    if (m.scenes) rows.push(["Scenes", String(m.scenes)]);
+    if (m.render_seconds) rows.push(["Render", fmtTime(m.render_seconds)]);
+    if (m.language) rows.push(["Language", String(m.language).toUpperCase()]);
+    $("#metaTable").innerHTML = rows.map(([k, v]) =>
+      `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("");
+  }
+
+  function renderStills(stills) {
+    const key = stills.map((s) => s.name).join("|");
+    if (key === state.stillsKey) return;
+    state.stillsKey = key;
+    const box = $("#stills");
+    box.innerHTML = stills.map((s) =>
+      `<a href="${esc(s.url)}" target="_blank" rel="noopener" title="${esc(s.name)}">
+         <img src="${esc(s.url)}?v=${Date.now()}" alt="${esc(s.name)}" loading="lazy">
+       </a>`).join("");
+    $("#resultEmpty").style.display = (stills.length || state.lastOutput) ? "none" : "block";
+    if (stills.length && !state.lastOutput) {
+      $("#resultHint").textContent = `${stills.length} still${stills.length === 1 ? "" : "s"}`;
+    }
+  }
+
+  /* --------------------------------------------------------------- polling */
+  async function poll() {
+    if (state.polling) return;
+    state.polling = true;
+    try {
+      const res = await fetch(`/api/status?since=${state.since}`, { cache: "no-store" });
+      if (res.ok) renderStatus(await res.json());
+    } catch (err) {
+      /* server restarted or busy; keep the UI as-is */
+    } finally {
+      state.polling = false;
+    }
+  }
+
+  async function loop() {
+    await poll();
+    const fast = state.jobState === "running" || state.jobState === "stopping";
+    state.timers.loop = setTimeout(loop, fast ? 900 : 2500);
+  }
+
+  /* ------------------------------------------------------------------ wire */
+  function wire() {
+    $$("#srcTabs button").forEach((b) =>
+      b.addEventListener("click", () => { invalidateDraft(); setSource(b.dataset.src); }));
+    $$("#langTabs button").forEach((b) =>
+      b.addEventListener("click", () => { invalidateDraft(); setLanguage(b.dataset.lang); }));
+
+    $("#moreIdeas").addEventListener("click", loadIdeas);
+    $("#showAllIdeas").addEventListener("click", () => {
+      state.ideaShowAll = !state.ideaShowAll;
+      renderIdeas(state.ideas);
+    });
+    $("#uploadBtn").addEventListener("click", uploadVoice);
+
+    $("#surprise").addEventListener("click", () => {
+      const pool = state.ideas.length
+        ? state.ideas.map((i) => i.logline)
+        : (IDEAS[state.lang] || IDEAS.en);
+      const next = pool[Math.floor(Math.random() * pool.length)];
+      invalidateDraft();
+      $("#idea").value = $("#idea").value.trim() === next
+        ? pool[(pool.indexOf(next) + 1) % pool.length]
+        : next;
+      updateDerived();
+      updateSteps();
+      saveState();
+    });
+
+    $("#draft").addEventListener("click", draftScript);
+    $("#showCast").addEventListener("click", showCast);
+    $("#clearCast").addEventListener("click", () => {
+      invalidateDraft();
+      updateDerived();
+      toast("Cleared. Auto-cast will pick the cast from the story again.");
+    });
+    $("#startBtn").addEventListener("click", startJob);
+    $("#stopBtn").addEventListener("click", stopJob);
+    $("#killBtn").addEventListener("click", killAll);
+    $("#cleanBtn").addEventListener("click", cleanGenerated);
+
+    $("#scenes").addEventListener("input", () => { invalidateDraft(); updateDerived(); });
+    $("#target").addEventListener("input", () => {
+      if (!$("#targetAuto").checked) {
+        const want = Math.min(6, Math.max(1, Math.ceil(Number($("#target").value) / 32)));
+        $("#scenes").value = String(want);
+      }
+      invalidateDraft();
+      updateDerived();
+    });
+    $("#targetAuto").addEventListener("change", () => { invalidateDraft(); updateDerived(); });
+    $("#style").addEventListener("input", () => { invalidateDraft(); updateDerived(); });
+    $$("#styleChips .chip").forEach((chip) =>
+      chip.addEventListener("click", () => {
+        const cur = $("#style").value.trim();
+        $("#style").value = cur === chip.dataset.style ? "" : chip.dataset.style;
+        invalidateDraft();
+        updateDerived();
+        saveState();
+      }));
+
+    $("#idea").addEventListener("input", () => { invalidateDraft(); updateDerived(); updateSteps(); });
+    $("#script").addEventListener("input", () => { invalidateDraft(); updateDerived(); updateSteps(); });
+    $("#storyboard").addEventListener("change", () => { invalidateDraft(); updateSteps(); });
+
+    $("#castHowMany").addEventListener("input", () => {
+      $("#castHowManyVal").textContent = $("#castHowMany").value;
+    });
+    $("#castBtn").addEventListener("click", createCast);
+
+    $("#auto").addEventListener("change", () => {
+      toast($("#auto").checked
+        ? "The local LLM will write the storyboard."
+        : "Using the built-in story — no model call.");
+    });
+
+    $("#xtts").addEventListener("change", syncCast);
+    $("#narrate").addEventListener("change", syncCast);
+    $("#autoCast").addEventListener("change", () => {
+      syncCast();
+      toast($("#autoCast").checked
+        ? "Auto cast on: the story picks known villagers and draws anyone new."
+        : "Cast locked: only the ticked characters can appear.");
+    });
+
+    ["input", "change"].forEach((evt) =>
+      document.querySelector(".app").addEventListener(evt, saveState));
+
+    $("#copyLog").addEventListener("click", async () => {
+      const text = $$("#log .l").map((el) => el.textContent).join("\n");
+      try {
+        await navigator.clipboard.writeText(text);
+        toast("Log copied.");
+      } catch (err) {
+        toast("Clipboard blocked by the browser.", true);
+      }
+    });
+    $("#clearLog").addEventListener("click", resetLog);
+
+    document.addEventListener("keydown", (evt) => {
+      if ((evt.ctrlKey || evt.metaKey) && evt.key === "Enter") {
+        evt.preventDefault();
+        if (!$("#startBtn").disabled) startJob();
+      }
+    });
+
+    window.addEventListener("beforeunload", (evt) => {
+      if (state.jobState === "running" || state.jobState === "stopping") {
+        evt.preventDefault();
+        evt.returnValue = "";
+      }
+    });
+  }
+
+  /* ------------------------------------------------------------------ boot */
+  (async function boot() {
+    wire();
+    await loadMeta();
+    updateDerived();
+    await poll();
+    loop();
+  })();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,86 @@
+{
+  "name": "kamla_bua",
+  "display_name": "कमला बुआ",
+  "display_hi": "कमला बुआ",
+  "canvas": [
+    900,
+    1350
+  ],
+  "head_anchor": [
+    210,
+    136
+  ],
+  "head_size": [
+    480,
+    480
+  ],
+  "center_x": 450,
+  "foot_y": 1325,
+  "visible_top": 40,
+  "body": "body.png",
+  "head": "head.png",
+  "eyes": {
+    "open": "eyes_open.png",
+    "closed": "eyes_closed.png"
+  },
+  "mouths": {
+    "A": "mouth_A.png",
+    "B": "mouth_B.png",
+    "C": "mouth_C.png",
+    "D": "mouth_D.png",
+    "E": "mouth_E.png",
+    "F": "mouth_F.png",
+    "G": "mouth_G.png",
+    "H": "mouth_H.png",
+    "X": "mouth_X.png"
+  },
+  "arms": {
+    "left": {
+      "idle": "arm_left_idle.png",
+      "wave": "arm_left_wave.png",
+      "point": "arm_left_point.png",
+      "explain": "arm_left_explain.png"
+    },
+    "right": {
+      "idle": "arm_right_idle.png",
+      "wave": "arm_right_wave.png",
+      "point": "arm_right_point.png",
+      "explain": "arm_right_explain.png"
+    }
+  },
+  "voice": {
+    "en": "af_heart",
+    "hi": "hf_alpha",
+    "xtts_speaker": "Brenda Stern",
+    "xtts_speaker_wav": "",
+    "engine": "xtts",
+    "speed": 0.896,
+    "pitch": 0.852,
+    "gender": "female",
+    "age": "elder"
+  },
+  "accent": "#9B8CF0",
+  "palette": {
+    "skin": "#C68642",
+    "kurta": "#D9A93D",
+    "dhoti": "#E3E0D5",
+    "turban": "#C9A227",
+    "saree": "#D9A93D",
+    "blouse": "#E4668A",
+    "pallu": "#5A3A6B"
+  },
+  "gender": "female",
+  "age": "elder",
+  "outfit": "saree",
+  "hair_style": "bun",
+  "description": "a stout elderly grandmother in a white cotton saree, silver hair in a bun, kind wrinkled face",
+  "custom": true,
+  "traits": {
+    "age": "elder",
+    "beard": "none",
+    "turban": "bun",
+    "voice": "af_sarah",
+    "voice_hi": "hf_beta",
+    "pitch": 1.28
+  }
+}

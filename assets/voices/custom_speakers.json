@@ -1,0 +1,33 @@
+{
+  "_comment": "Cloned reference voices. 'file' is relative to the XTTS speakers folder (F:\\Voice\\xtts-webui\\speakers). Casing in the spotlight: gender + age drive casting; 'style' is a free-form note.",
+  "voices": [
+    {
+      "name": "Viraj",
+      "file": "Viraj.wav",
+      "gender": "male",
+      "age": "young",
+      "style": "warm, friendly young man"
+    },
+    {
+      "name": "Bunty Funny",
+      "file": "Bunty Funny.wav",
+      "gender": "male",
+      "age": "young",
+      "style": "comic, playful young man"
+    },
+    {
+      "name": "Anita",
+      "file": "Anita.wav",
+      "gender": "female",
+      "age": "young",
+      "style": "bright, clear young woman"
+    },
+    {
+      "name": "Dadaji",
+      "file": "Dadaji.wav",
+      "gender": "male",
+      "age": "elder",
+      "style": "slow, warm elderly storyteller"
+    }
+  ]
+}

@@ -1,0 +1,82 @@
+{
+  "name": "gopal_boy",
+  "display_name": "गोपाल",
+  "display_hi": "गोपाल",
+  "canvas": [
+    900,
+    1350
+  ],
+  "head_anchor": [
+    172,
+    19
+  ],
+  "head_size": [
+    557,
+    557
+  ],
+  "center_x": 450,
+  "foot_y": 1325,
+  "visible_top": 40,
+  "body": "body.png",
+  "head": "head.png",
+  "eyes": {
+    "open": "eyes_open.png",
+    "closed": "eyes_closed.png"
+  },
+  "mouths": {
+    "A": "mouth_A.png",
+    "B": "mouth_B.png",
+    "C": "mouth_C.png",
+    "D": "mouth_D.png",
+    "E": "mouth_E.png",
+    "F": "mouth_F.png",
+    "G": "mouth_G.png",
+    "H": "mouth_H.png",
+    "X": "mouth_X.png"
+  },
+  "arms": {
+    "left": {
+      "idle": "arm_left_idle.png",
+      "wave": "arm_left_wave.png",
+      "point": "arm_left_point.png",
+      "explain": "arm_left_explain.png"
+    },
+    "right": {
+      "idle": "arm_right_idle.png",
+      "wave": "arm_right_wave.png",
+      "point": "arm_right_point.png",
+      "explain": "arm_right_explain.png"
+    }
+  },
+  "voice": {
+    "en": "am_onyx",
+    "hi": "hm_omega",
+    "xtts_speaker": "Eugenio Mataracı",
+    "xtts_speaker_wav": "",
+    "engine": "xtts",
+    "speed": 1.041,
+    "pitch": 1.163,
+    "gender": "male",
+    "age": "child"
+  },
+  "accent": "#E8A33D",
+  "palette": {
+    "skin": "#A96B3D",
+    "kurta": "#3B5BA5",
+    "dhoti": "#E8D5B0",
+    "turban": "#E07A2E",
+    "sash": "#8B3A2E"
+  },
+  "gender": "male",
+  "age": "child",
+  "description": "A young child in a blue lehenga and a cap",
+  "custom": true,
+  "traits": {
+    "age": "child",
+    "beard": "none",
+    "turban": "ramu",
+    "voice": "am_echo",
+    "voice_hi": "hm_psi",
+    "pitch": 1.32
+  }
+}

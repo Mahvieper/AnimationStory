@@ -1,0 +1,81 @@
+{
+  "name": "man_ramesh",
+  "display_name": "रामेश",
+  "display_hi": "रामेश आदमी",
+  "canvas": [
+    900,
+    1350
+  ],
+  "head_anchor": [
+    210,
+    96
+  ],
+  "head_size": [
+    480,
+    480
+  ],
+  "center_x": 450,
+  "foot_y": 1325,
+  "visible_top": 40,
+  "body": "body.png",
+  "head": "head.png",
+  "eyes": {
+    "open": "eyes_open.png",
+    "closed": "eyes_closed.png"
+  },
+  "mouths": {
+    "A": "mouth_A.png",
+    "B": "mouth_B.png",
+    "C": "mouth_C.png",
+    "D": "mouth_D.png",
+    "E": "mouth_E.png",
+    "F": "mouth_F.png",
+    "G": "mouth_G.png",
+    "H": "mouth_H.png",
+    "X": "mouth_X.png"
+  },
+  "arms": {
+    "left": {
+      "idle": "arm_left_idle.png",
+      "wave": "arm_left_wave.png",
+      "point": "arm_left_point.png",
+      "explain": "arm_left_explain.png"
+    },
+    "right": {
+      "idle": "arm_right_idle.png",
+      "wave": "arm_right_wave.png",
+      "point": "arm_right_point.png",
+      "explain": "arm_right_explain.png"
+    }
+  },
+  "voice": {
+    "en": "am_adam",
+    "hi": "hm_psi",
+    "xtts_speaker": "Gilberto Mathias",
+    "engine": "xtts",
+    "speed": 0.999,
+    "pitch": 0.988,
+    "gender": "male",
+    "age": "middle"
+  },
+  "accent": "#E8A33D",
+  "palette": {
+    "skin": "#C68642",
+    "kurta": "#C9971F",
+    "dhoti": "#FBF7EC",
+    "turban": "#8B3A2E",
+    "sash": "#8B3A2E"
+  },
+  "gender": "male",
+  "age": "middle",
+  "description": "Tall man in a brown kurta with hair",
+  "custom": true,
+  "traits": {
+    "age": "middle",
+    "beard": "moustache",
+    "turban": "ramu",
+    "voice": "am_fenrir",
+    "voice_hi": "hm_psi",
+    "pitch": 1.165
+  }
+}

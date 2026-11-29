@@ -1,0 +1,19 @@
+# Core local pipeline dependencies (no cloud APIs)
+numpy>=1.26,<2.6
+pillow>=10.3
+opencv-python-headless>=4.9
+pydantic>=2.7
+requests>=2.31
+soundfile>=0.12
+pydub>=0.25
+moviepy>=2.0
+scipy>=1.11
+tqdm>=4.66
+
+# Complex-script subtitle shaping (Devanagari conjuncts/matras)
+uharfbuzz>=0.37
+freetype-py>=2.4
+
+# Local TTS: Kokoro 82M ONNX (reuses F:\AI\kokoro\kokoro-v1.0.onnx)
+kokoro-onnx==0.6.1
+onnxruntime>=1.18

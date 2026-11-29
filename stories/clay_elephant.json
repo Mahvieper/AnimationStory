@@ -1,0 +1,176 @@
+{
+  "title": "मिट्टी का हाथी",
+  "language": "hi",
+  "style": "warm folk-tale, moonlit village, soft magic, flat 2D vector cartoon",
+  "cast": [
+    {
+      "name": "anita_behen",
+      "display_name": "अनीता",
+      "display_hi": "अनीता",
+      "description": "A bright young woman in a blue dupatta, the potter's granddaughter",
+      "gender": "female",
+      "age": "young"
+    },
+    {
+      "name": "dadaji_kaka",
+      "display_name": "दादाजी",
+      "display_hi": "दादाजी",
+      "description": "A wise old potter with a white beard and a brown shawl",
+      "gender": "male",
+      "age": "elder"
+    },
+    {
+      "name": "viraj_kisan",
+      "display_name": "विराज",
+      "display_hi": "विराज",
+      "description": "A young farmer in a mustard kurta and dhoti",
+      "gender": "male",
+      "age": "young"
+    }
+  ],
+  "scenes": [
+    {
+      "scene_id": "scene_01",
+      "background": "village_huts_day",
+      "setting": "A warm village courtyard at noon, mud walls, rows of drying clay pots, a potter's wheel, a neem tree",
+      "mood": "day",
+      "ambience": "birds",
+      "camera_motion": "slow_zoom_in",
+      "characters_on_stage": [
+        {"name": "anita_behen", "x_pos": 0.22, "y_pos": 0.92, "scale": 1.0, "facing": "right"},
+        {"name": "dadaji_kaka", "x_pos": 0.52, "y_pos": 0.92, "scale": 1.02, "facing": "left"},
+        {"name": "viraj_kisan", "x_pos": 0.81, "y_pos": 0.92, "scale": 1.0, "facing": "left"}
+      ],
+      "dialogue_turns": [
+        {
+          "speaker": "anita_behen",
+          "text": "दादाजी, देखिए! मैंने मिट्टी से एक छोटा हाथी बनाया है।",
+          "emotion": "excited",
+          "gesture": "point",
+          "pause_after": 0.42
+        },
+        {
+          "speaker": "dadaji_kaka",
+          "text": "बहुत सुंदर, बेटी। प्यार से बनी चीज़ में जान आ जाती है।",
+          "emotion": "wise",
+          "gesture": "nod",
+          "pause_after": 0.42
+        },
+        {
+          "speaker": "viraj_kisan",
+          "text": "मिट्टी का हाथी? अरे, यह तो एक बार गिरने से टूट जाएगा।",
+          "emotion": "playful",
+          "gesture": "shrug",
+          "pause_after": 0.5
+        }
+      ]
+    },
+    {
+      "scene_id": "scene_02",
+      "background": "village_banyan_tree",
+      "setting": "A moonlit banyan tree beside an old widow's mud house, silver light, water pots on a low wall",
+      "mood": "night",
+      "ambience": "night",
+      "camera_motion": "slow_zoom_in",
+      "characters_on_stage": [
+        {"name": "anita_behen", "x_pos": 0.3, "y_pos": 0.92, "scale": 1.0, "facing": "right"},
+        {"name": "dadaji_kaka", "x_pos": 0.7, "y_pos": 0.92, "scale": 1.02, "facing": "left"}
+      ],
+      "dialogue_turns": [
+        {
+          "speaker": "anita_behen",
+          "text": "दादाजी! देखिए, हाथी चल रहा है और घड़े भर रहा है।",
+          "emotion": "surprised",
+          "gesture": "point",
+          "pause_after": 0.42
+        },
+        {
+          "speaker": "dadaji_kaka",
+          "text": "वह पुरानी माँ के घर पानी ले जा रहा है। कोई नहीं देख रहा।",
+          "emotion": "calm",
+          "gesture": "explain",
+          "pause_after": 0.42
+        },
+        {
+          "speaker": "anita_behen",
+          "text": "तो जादू सच है! मैं किसी को नहीं बताऊँगी।",
+          "emotion": "happy",
+          "gesture": "wave",
+          "pause_after": 0.5
+        }
+      ]
+    },
+    {
+      "scene_id": "scene_03",
+      "background": "village_huts_day",
+      "setting": "A village well at sunrise, women with brass pots, a dusty lane, huts with thatched roofs",
+      "mood": "morning",
+      "ambience": "birds",
+      "camera_motion": "pan_left",
+      "characters_on_stage": [
+        {"name": "viraj_kisan", "x_pos": 0.25, "y_pos": 0.92, "scale": 1.0, "facing": "right"},
+        {"name": "anita_behen", "x_pos": 0.52, "y_pos": 0.92, "scale": 1.0, "facing": "left"},
+        {"name": "dadaji_kaka", "x_pos": 0.79, "y_pos": 0.92, "scale": 1.02, "facing": "left"}
+      ],
+      "dialogue_turns": [
+        {
+          "speaker": "viraj_kisan",
+          "text": "अरे! पुरानी माँ के घड़े आज सुबह से भरे हैं। किसने भरे?",
+          "emotion": "surprised",
+          "gesture": "point",
+          "pause_after": 0.42
+        },
+        {
+          "speaker": "anita_behen",
+          "text": "शायद किसी छोटे हाथी ने।",
+          "emotion": "playful",
+          "gesture": "shrug",
+          "pause_after": 0.42
+        },
+        {
+          "speaker": "dadaji_kaka",
+          "text": "मिट्टी की चीज़ भी दया से जीवित हो जाती है।",
+          "emotion": "wise",
+          "gesture": "explain_both",
+          "pause_after": 0.5
+        }
+      ]
+    },
+    {
+      "scene_id": "scene_04",
+      "background": "village_banyan_tree",
+      "setting": "Golden evening light under the banyan tree, villagers gathered, oil lamps, a small clay elephant on a stone",
+      "mood": "evening",
+      "ambience": "birds",
+      "camera_motion": "slow_zoom_out",
+      "characters_on_stage": [
+        {"name": "viraj_kisan", "x_pos": 0.25, "y_pos": 0.92, "scale": 1.0, "facing": "right"},
+        {"name": "anita_behen", "x_pos": 0.52, "y_pos": 0.92, "scale": 1.0, "facing": "left"},
+        {"name": "dadaji_kaka", "x_pos": 0.79, "y_pos": 0.92, "scale": 1.02, "facing": "left"}
+      ],
+      "dialogue_turns": [
+        {
+          "speaker": "viraj_kisan",
+          "text": "अनिता, माफ़ करना। मैंने तुम्हारे हाथी पर हँसा था।",
+          "emotion": "calm",
+          "gesture": "nod",
+          "pause_after": 0.42
+        },
+        {
+          "speaker": "anita_behen",
+          "text": "कोई बात नहीं। चलो, माँ के लिए और पानी भरें।",
+          "emotion": "happy",
+          "gesture": "wave",
+          "pause_after": 0.42
+        },
+        {
+          "speaker": "dadaji_kaka",
+          "text": "जो प्यार से बनता है, वह कभी अकेला नहीं रहता।",
+          "emotion": "wise",
+          "gesture": "explain",
+          "pause_after": 0.6
+        }
+      ]
+    }
+  ]
+}

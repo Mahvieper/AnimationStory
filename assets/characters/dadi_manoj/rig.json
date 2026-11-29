@@ -1,0 +1,82 @@
+{
+  "name": "dadi_manoj",
+  "display_name": "दादी मनोज",
+  "display_hi": "मनोज के दादा",
+  "canvas": [
+    900,
+    1350
+  ],
+  "head_anchor": [
+    210,
+    96
+  ],
+  "head_size": [
+    480,
+    480
+  ],
+  "center_x": 450,
+  "foot_y": 1325,
+  "visible_top": 40,
+  "body": "body.png",
+  "head": "head.png",
+  "eyes": {
+    "open": "eyes_open.png",
+    "closed": "eyes_closed.png"
+  },
+  "mouths": {
+    "A": "mouth_A.png",
+    "B": "mouth_B.png",
+    "C": "mouth_C.png",
+    "D": "mouth_D.png",
+    "E": "mouth_E.png",
+    "F": "mouth_F.png",
+    "G": "mouth_G.png",
+    "H": "mouth_H.png",
+    "X": "mouth_X.png"
+  },
+  "arms": {
+    "left": {
+      "idle": "arm_left_idle.png",
+      "wave": "arm_left_wave.png",
+      "point": "arm_left_point.png",
+      "explain": "arm_left_explain.png"
+    },
+    "right": {
+      "idle": "arm_right_idle.png",
+      "wave": "arm_right_wave.png",
+      "point": "arm_right_point.png",
+      "explain": "arm_right_explain.png"
+    }
+  },
+  "voice": {
+    "en": "af_bella",
+    "hi": "hf_beta",
+    "xtts_speaker": "Alexandra Hisakawa",
+    "xtts_speaker_wav": "",
+    "engine": "xtts",
+    "speed": 0.899,
+    "pitch": 0.858,
+    "gender": "female",
+    "age": "elder"
+  },
+  "accent": "#9B8CF0",
+  "palette": {
+    "skin": "#7A4A28",
+    "kurta": "#D9A93D",
+    "dhoti": "#F4E6C8",
+    "turban": "#3B5BA5",
+    "sash": "#8B3A2E"
+  },
+  "gender": "female",
+  "age": "elder",
+  "description": "Old woman in a black kurta with squinty eyes and a small tuft of curly hair",
+  "custom": true,
+  "traits": {
+    "age": "elder",
+    "beard": "elder",
+    "turban": "elder",
+    "voice": "am_echo",
+    "voice_hi": "hm_psi",
+    "pitch": 1.2
+  }
+}

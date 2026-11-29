@@ -1,0 +1,29 @@
+{
+  "title": "स्टोरीटाइम टेस्ट",
+  "language": "hi",
+  "style": "warm small-town Indian family comedy, flat 2D vector cartoon, bold outlines, muted pastels",
+  "storytime": true,
+  "cast": [
+    {"name": "anita_behen", "display_name": "अंजली", "display_hi": "अंजली", "description": "new bride", "gender": "female", "age": "young"},
+    {"name": "viraj_kisan", "display_name": "सौरभ", "display_hi": "सौरभ", "description": "nervous husband", "gender": "male", "age": "young"}
+  ],
+  "scenes": [
+    {
+      "scene_id": "scene_01",
+      "background": "village_huts_day",
+      "background_image": "output/sunday_kitchen_work/backgrounds/scene_01_scene_01_aefaa585ac.png",
+      "setting": "cosy living room",
+      "mood": "day",
+      "ambience": "birds",
+      "camera_motion": "static",
+      "characters_on_stage": [
+        {"name": "anita_behen", "x_pos": 0.3, "y_pos": 0.92, "scale": 1.0, "facing": "right"},
+        {"name": "viraj_kisan", "x_pos": 0.7, "y_pos": 0.92, "scale": 1.0, "facing": "left"}
+      ],
+      "dialogue_turns": [
+        {"speaker": "anita_behen", "text": "आज मैंने कुछ नया बनाया है।", "emotion": "excited", "gesture": "wave", "pause_after": 0.35},
+        {"speaker": "viraj_kisan", "text": "क्या बनाया है तुमने?", "emotion": "worried", "gesture": "shrug", "pause_after": 0.35}
+      ]
+    }
+  ]
+}

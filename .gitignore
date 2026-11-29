@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.venv-chatterbox/
+venv/
+
+# Local model weights and downloaded tools (restored by setup/bootstrap)
+models/
+bin/
+
+# Generated renders, caches and logs
+output/
+logs/
+*.mp4
+*.mov
+*.mkv
+*.webm
+
+# Synthesised music/ambience beds (rebuilt by src/asset_generator.py)
+assets/audio/bgm/
+assets/audio/ambience/
+
+# Local secrets
+.env
+.env.*
+*.key
+*.pem
+
+# OS noise
+Thumbs.db
+.DS_Store
+desktop.ini

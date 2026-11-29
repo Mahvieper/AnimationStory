@@ -1,0 +1,76 @@
+{
+  "name": "chhotu",
+  "display_name": "छोटू",
+  "display_hi": "छोटू",
+  "canvas": [
+    900,
+    1350
+  ],
+  "head_anchor": [
+    172,
+    19
+  ],
+  "head_size": [
+    557,
+    557
+  ],
+  "center_x": 450,
+  "foot_y": 1325,
+  "visible_top": 40,
+  "body": "body.png",
+  "head": "head.png",
+  "eyes": {
+    "open": "eyes_open.png",
+    "closed": "eyes_closed.png"
+  },
+  "mouths": {
+    "A": "mouth_A.png",
+    "B": "mouth_B.png",
+    "C": "mouth_C.png",
+    "D": "mouth_D.png",
+    "E": "mouth_E.png",
+    "F": "mouth_F.png",
+    "G": "mouth_G.png",
+    "H": "mouth_H.png",
+    "X": "mouth_X.png"
+  },
+  "arms": {
+    "left": {
+      "idle": "arm_left_idle.png",
+      "wave": "arm_left_wave.png",
+      "point": "arm_left_point.png",
+      "explain": "arm_left_explain.png"
+    },
+    "right": {
+      "idle": "arm_right_idle.png",
+      "wave": "arm_right_wave.png",
+      "point": "arm_right_point.png",
+      "explain": "arm_right_explain.png"
+    }
+  },
+  "voice": {
+    "en": "am_echo",
+    "hi": "hm_psi",
+    "speed": 1.08,
+    "pitch": 1.32
+  },
+  "accent": "#7FA7E8",
+  "palette": {
+    "skin": "#8D5524",
+    "kurta": "#3B5BA5",
+    "dhoti": "#E4E2DC",
+    "turban": "#4A7C59"
+  },
+  "gender": "male",
+  "age": "child",
+  "description": "a skinny 10-year-old boy in a faded blue shirt and khaki shorts, messy hair",
+  "custom": true,
+  "traits": {
+    "age": "child",
+    "beard": "none",
+    "turban": "long",
+    "voice": "am_echo",
+    "voice_hi": "hm_psi",
+    "pitch": 1.32
+  }
+}

@@ -1,0 +1,203 @@
+{
+  "title": "The Banyan Tree's Wisdom",
+  "language": "en",
+  "style": "flat 2D vector cartoon, warm Indian village palette",
+  "characters": {},
+  "scenes": [
+    {
+      "scene_id": "1",
+      "background": "village_banyan_tree",
+      "camera_motion": "slow_zoom_in",
+      "characters_on_stage": [
+        {
+          "name": "elder_man",
+          "x_pos": 0.45,
+          "y_pos": 0.85,
+          "scale": 1.0,
+          "facing": "right",
+          "depth": 0.0
+        },
+        {
+          "name": "villager_ramu",
+          "x_pos": 0.35,
+          "y_pos": 0.85,
+          "scale": 1.0,
+          "facing": "right",
+          "depth": 0.0
+        },
+        {
+          "name": "villager_shyam",
+          "x_pos": 0.55,
+          "y_pos": 0.85,
+          "scale": 1.0,
+          "facing": "right",
+          "depth": 0.0
+        }
+      ],
+      "dialogue_turns": [
+        {
+          "speaker": "elder_man",
+          "text": "Ramu, Shyam! What brings you here at such an hour?",
+          "emotion": "wise",
+          "gesture": "idle",
+          "pause_before": 0.18,
+          "pause_after": 0.5
+        },
+        {
+          "speaker": "villager_ramu",
+          "text": "We're looking for a way to outsmart a greedy merchant, sir.",
+          "emotion": "excited",
+          "gesture": "point",
+          "pause_before": 0.18,
+          "pause_after": 0.3
+        },
+        {
+          "speaker": "elder_man",
+          "text": "Ah, I know a place where wisdom grows.",
+          "emotion": "happy",
+          "gesture": "wave",
+          "pause_before": 0.18,
+          "pause_after": 0.4
+        },
+        {
+          "speaker": "villager_shyam",
+          "text": "Where, sir? What's so wise there?",
+          "emotion": "neutral",
+          "gesture": "idle",
+          "pause_before": 0.18,
+          "pause_after": 0.2
+        }
+      ]
+    },
+    {
+      "scene_id": "2",
+      "background": "village_banyan_tree",
+      "camera_motion": "pan_right",
+      "characters_on_stage": [
+        {
+          "name": "elder_man",
+          "x_pos": 0.45,
+          "y_pos": 0.85,
+          "scale": 1.0,
+          "facing": "right",
+          "depth": 0.0
+        },
+        {
+          "name": "villager_ramu",
+          "x_pos": 0.55,
+          "y_pos": 0.85,
+          "scale": 1.0,
+          "facing": "right",
+          "depth": 0.0
+        },
+        {
+          "name": "villager_shyam",
+          "x_pos": 0.65,
+          "y_pos": 0.85,
+          "scale": 1.0,
+          "facing": "right",
+          "depth": 0.0
+        }
+      ],
+      "dialogue_turns": [
+        {
+          "speaker": "elder_man",
+          "text": "Follow me to the banyan tree.",
+          "emotion": "wise",
+          "gesture": "point",
+          "pause_before": 0.18,
+          "pause_after": 0.5
+        },
+        {
+          "speaker": "villager_ramu",
+          "text": "But sir, it's late. The tree might be asleep!",
+          "emotion": "playful",
+          "gesture": "idle",
+          "pause_before": 0.18,
+          "pause_after": 0.3
+        },
+        {
+          "speaker": "elder_man",
+          "text": "The banyan tree is always awake, my friend.",
+          "emotion": "happy",
+          "gesture": "idle",
+          "pause_before": 0.18,
+          "pause_after": 0.4
+        },
+        {
+          "speaker": "villager_shyam",
+          "text": "Let's go then, sir!",
+          "emotion": "excited",
+          "gesture": "wave",
+          "pause_before": 0.18,
+          "pause_after": 0.2
+        }
+      ]
+    },
+    {
+      "scene_id": "3",
+      "background": "village_banyan_tree",
+      "camera_motion": "slow_zoom_out",
+      "characters_on_stage": [
+        {
+          "name": "elder_man",
+          "x_pos": 0.45,
+          "y_pos": 0.85,
+          "scale": 1.0,
+          "facing": "right",
+          "depth": 0.0
+        },
+        {
+          "name": "villager_ramu",
+          "x_pos": 0.55,
+          "y_pos": 0.85,
+          "scale": 1.0,
+          "facing": "right",
+          "depth": 0.0
+        },
+        {
+          "name": "villager_shyam",
+          "x_pos": 0.65,
+          "y_pos": 0.85,
+          "scale": 1.0,
+          "facing": "right",
+          "depth": 0.0
+        }
+      ],
+      "dialogue_turns": [
+        {
+          "speaker": "elder_man",
+          "text": "Look, the banyan tree's leaves are rustling!",
+          "emotion": "excited",
+          "gesture": "explain",
+          "pause_before": 0.18,
+          "pause_after": 0.5
+        },
+        {
+          "speaker": "villager_ramu",
+          "text": "It's not rustling, sir. It's a sign!",
+          "emotion": "playful",
+          "gesture": "idle",
+          "pause_before": 0.18,
+          "pause_after": 0.3
+        },
+        {
+          "speaker": "elder_man",
+          "text": "Yes, it's a sign. It's time to outsmart the merchant!",
+          "emotion": "happy",
+          "gesture": "idle",
+          "pause_before": 0.18,
+          "pause_after": 0.4
+        },
+        {
+          "speaker": "villager_shyam",
+          "text": "Let's do it, Ramu!",
+          "emotion": "excited",
+          "gesture": "wave",
+          "pause_before": 0.18,
+          "pause_after": 0.2
+        }
+      ]
+    }
+  ]
+}
