@@ -322,6 +322,30 @@ def scene_prompt(scene) -> str:
         "celebration": "bright festive daylight, confetti of colours",
         "mystery": "foggy dusk, mysterious violet-blue light",
     }.get(mood, "warm daylight")
+    # "clear blue sky" on an indoor setting makes the model paint a sky band
+    # across the wall, so interiors get their own lighting words.
+    outdoors = re.search(
+        r"(?<!\w)(front|outside|street|lane|field|river|road|market|square|"
+        r"courtyard|terrace|balcony)(?!\w)",
+        extra.lower(),
+    )
+    interior = not outdoors and re.search(
+        r"(?<!\w)(inside|interior|indoor|room|shop|kitchen|home|hut|stall|"
+        r"dhaba|store|bakery|hall)(?!\w)",
+        extra.lower(),
+    )
+    if interior:
+        mood_light = {
+            "morning": "soft morning light through the doorway, warm shadows",
+            "day": "warm lamplight, soft indoor shadows",
+            "evening": "warm orange lamplight, cosy shadows",
+            "night": "dim lantern light, deep indoor shadows",
+            "festival": "festival lamps, marigold garlands, warm glow",
+            "tense": "harsh indoor shadows, cold light",
+            "sad": "dim grey indoor light, muted colours",
+            "celebration": "bright festive lamplight, warm colours",
+            "mystery": "foggy violet indoor light, deep shadows",
+        }.get(mood, "warm indoor light")
     return f"{extra}. {mood_light}. {config.AI_BACKGROUND_STYLE}"
 
 

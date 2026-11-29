@@ -773,7 +773,7 @@ def _head_layer(
     *,
     turn: int,
 ) -> tuple[Image.Image, int, Image.Image, Image.Image, dict[str, Image.Image], str, str]:
-    """Crop the generated head into the 480px box and repaint the face."""
+    """Crop the generated head into the 480px box and animate its face."""
     left, top, right, bottom = geom.head
     crop = keyed.crop((left, top, right, max(top + 1, bottom)))
     if crop.width < 8 or crop.height < 8:
@@ -826,8 +826,16 @@ def _head_layer(
     # blink and mouth layers on top.  Repainting the face threw all of that
     # away and replaced it with a flat oval, which is what made the first
     # AI rigs look broken.
-    marks = _detect_face_marks(head, (centre, face_top, face_bottom, face_width, skin), chin_y)
+    marks = _detect_face_marks(
+        head,
+        (centre, face_top, face_bottom, face_width, skin),
+        content_top,
+        content_h,
+        bearded=str(spec.beard_style).lower() in {"moustache", "elder"},
+    )
     if marks is not None:
+        if marks.get("patch") is not None:
+            _patch_mouth(head, marks["patch"], skin)
         eyes_open = Image.new("RGBA", (HEAD_SIZE, HEAD_SIZE), (0, 0, 0, 0))
         eyes_closed = _closed_eyes(head, marks["eyes"], skin)
         mouths = _model_mouths(head, marks, spec, skin, skin_shadow)
@@ -1000,85 +1008,261 @@ def _place_feature_at(
     return out
 
 
+def _pair_eyes(
+    candidates: list[tuple[float, float, int, int]],
+    content_h: int,
+) -> list[tuple[float, float, int, int]] | None:
+    """Pick the most eye-like left/right pair out of the candidates.
+
+    Eyes are level, sit on either side of the head centre and are roughly the
+    same size.  Lower pairs win, which is what keeps white eyebrows from being
+    mistaken for eyes on an elderly face.
+    """
+    best: tuple[float, tuple, tuple] | None = None
+    for i in range(len(candidates)):
+        for j in range(i + 1, len(candidates)):
+            first, second = candidates[i], candidates[j]
+            gap = abs(first[0] - second[0])
+            if gap < HEAD_SIZE * 0.11 or gap > HEAD_SIZE * 0.58:
+                continue
+            if abs(first[1] - second[1]) > content_h * 0.08:
+                continue
+            mid = (first[0] + second[0]) / 2.0
+            if abs(mid - HEAD_SIZE / 2.0) > HEAD_SIZE * 0.26:
+                continue
+            area_first = first[2] * first[3]
+            area_second = second[2] * second[3]
+            if min(area_first, area_second) < 0.50 * max(area_first, area_second):
+                continue
+            score = (first[1] + second[1]) / 2.0 - abs(mid - HEAD_SIZE / 2.0) * 0.10
+            if best is None or score > best[0]:
+                best = (score, first, second)
+    if best is None:
+        return None
+    return sorted([best[1], best[2]], key=lambda eye: eye[0])
+
+
 def _detect_face_marks(
     head: Image.Image,
     face: tuple[float, int, int, int, str],
-    chin_y: int,
+    content_top: int,
+    content_h: int,
+    *,
+    bearded: bool = False,
 ) -> dict | None:
     """Locate the eyes and mouth the model actually drew.
 
     The generated face is kept as art, so the animator needs real coordinates
-    for the blink patch and the mouth.  The eye whites are the only reliably
-    flat, bright regions on a cartoon face; the mouth sits below the eyes and
-    under the moustache, so its centre follows the eye midpoint.
+    for the blink patch and the mouth.  Dark pupils that sit inside a white
+    eye are the first choice; if a pupil is fused with the hair, the whites are
+    paired instead.  The chin comes from the skin blob (extended under a
+    beard), and the mouth from a grin's teeth or, failing that, from face
+    proportions.
     """
-    centre, face_top, _face_bottom, face_width, _skin = face
+    _centre, face_top, face_bottom, _face_width, _skin = face
     arr = np.array(head)
     alpha = arr[..., 3] > 200
     hsv = cv2.cvtColor(arr[..., :3], cv2.COLOR_RGB2HSV)
     sat = hsv[..., 1].astype(np.float32) / 255.0
     val = hsv[..., 2].astype(np.float32) / 255.0
 
-    face_h = max(1, chin_y - face_top)
-    eye_top = max(0, int(face_top + 0.10 * face_h))
-    eye_bottom = min(HEAD_SIZE, int(face_top + 0.62 * face_h))
-    left = max(0, int(centre - face_width * 0.60))
-    right = min(HEAD_SIZE, int(centre + face_width * 0.60))
+    # Eyes first: big dark pupils are the clearest landmark on a cartoon face
+    # and give the blink patch a natural size.  When a pupil is fused with the
+    # hair (common on long-haired characters) fall back to the white of the eye.
+    eye_top = max(0, int(content_top + 0.04 * content_h))
+    eye_bottom = min(HEAD_SIZE, int(content_top + 0.70 * content_h))
+    eyes: list[tuple[float, float, int, int]] | None = None
+    bright = (alpha & (val >= 0.68) & (sat <= 0.36)).astype(np.uint8)
 
-    bright = (alpha & (val >= 0.70) & (sat <= 0.34)).astype(np.uint8)
-    bright[:eye_top] = 0
-    bright[eye_bottom:] = 0
-    bright[:, :left] = 0
-    bright[:, right:] = 0
-    bright = cv2.morphologyEx(bright, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
-
-    count, _labels, stats, centroids = cv2.connectedComponentsWithStats(bright, 8)
-    min_area = max(40, int(HEAD_SIZE * HEAD_SIZE * 0.0004))
-    blobs: list[tuple[float, float, int, int, int]] = []
-    for index in range(1, count):
-        area = int(stats[index, cv2.CC_STAT_AREA])
-        width = int(stats[index, cv2.CC_STAT_WIDTH])
-        height = int(stats[index, cv2.CC_STAT_HEIGHT])
-        if area < min_area or width < 8 or height < 5:
+    dark = (alpha & (val <= 0.42)).astype(np.uint8)
+    dark[:eye_top] = 0
+    dark[eye_bottom:] = 0
+    dark = cv2.morphologyEx(dark, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    dcount, dlabels, dstats, dcent = cv2.connectedComponentsWithStats(dark, 8)
+    pupils: list[tuple[float, float, int, int]] = []
+    for index in range(1, dcount):
+        area = int(dstats[index, cv2.CC_STAT_AREA])
+        width = int(dstats[index, cv2.CC_STAT_WIDTH])
+        height = int(dstats[index, cv2.CC_STAT_HEIGHT])
+        if area < 300 or area > 5200 or height < 16 or width < 12:
             continue
-        if not (0.45 <= width / float(height) <= 5.0):
+        if not (0.55 <= width / float(height) <= 1.95):
             continue
-        blobs.append(
-            (float(centroids[index][0]), float(centroids[index][1]), width, height, area)
+        # A pupil sits in the white of an eye.  Hair, earrings and shadows do
+        # not, which is what keeps the braid out of the eye search.
+        blob = (dlabels == index).astype(np.uint8)
+        ring = cv2.dilate(blob, np.ones((11, 11), np.uint8)) - cv2.dilate(
+            blob, np.ones((3, 3), np.uint8)
         )
-    blobs.sort(key=lambda blob: -blob[4])
+        if float(bright[ring > 0].mean()) < 0.10:
+            continue
+        pupils.append(
+            (float(dcent[index][0]), float(dcent[index][1]), width, height)
+        )
+    eyes = _pair_eyes(pupils, content_h)
 
-    eyes: list[tuple[float, float, int, int, int]] = []
-    for blob in blobs:
-        if all(abs(blob[0] - found[0]) > face_width * 0.14 for found in eyes):
-            eyes.append(blob)
-        if len(eyes) == 2:
-            break
-    if len(eyes) != 2:
-        return None
-    eyes.sort(key=lambda blob: blob[0])
-    if abs(eyes[0][1] - eyes[1][1]) > face_width * 0.16:
-        return None
-    if eyes[1][0] - eyes[0][0] < face_width * 0.16:
+    if eyes is None:
+        cols = np.nonzero(alpha[eye_top:eye_bottom].any(axis=0))[0]
+        if cols.size:
+            span = int(cols[-1] - cols[0])
+            left = int(cols[0] + span * 0.06)
+            right = int(cols[-1] - span * 0.06)
+        else:
+            left, right = int(HEAD_SIZE * 0.12), int(HEAD_SIZE * 0.88)
+
+        bright[:eye_top] = 0
+        bright[eye_bottom:] = 0
+        bright[:, :left] = 0
+        bright[:, right:] = 0
+        bright = cv2.morphologyEx(bright, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+
+        count, _labels, stats, centroids = cv2.connectedComponentsWithStats(bright, 8)
+        blobs: list[tuple[float, float, int, int]] = []
+        for index in range(1, count):
+            area = int(stats[index, cv2.CC_STAT_AREA])
+            width = int(stats[index, cv2.CC_STAT_WIDTH])
+            height = int(stats[index, cv2.CC_STAT_HEIGHT])
+            if area < 60 or width < 6 or height < 6:
+                continue
+            if not (0.40 <= width / float(height) <= 2.2):
+                continue
+            blobs.append((float(centroids[index][0]), float(centroids[index][1]), width, height))
+        eyes = _pair_eyes(blobs, content_h)
+        if eyes is not None:
+            # A sclera sliver is only part of the eye; round the blink box out.
+            eyes = [
+                (cx, cy, max(width, int(round(height * 1.05))), max(height, int(round(width * 0.95))))
+                for cx, cy, width, height in eyes
+            ]
+
+    if eyes is None:
         return None
 
+    eye_gap = eyes[1][0] - eyes[0][0]
     eye_y = (eyes[0][1] + eyes[1][1]) / 2.0
     eye_cx = (eyes[0][0] + eyes[1][0]) / 2.0
 
-    moustache = _moustache_layer(head, alpha, val, eye_cx, eye_y, chin_y, face_width)
-    mouth_y = eye_y + 0.60 * (chin_y - eye_y)
-    if moustache is not None:
-        mouth_y = max(mouth_y, moustache[1] + 3)
-    mouth_y = min(mouth_y, chin_y - 0.10 * face_h)
+    # The skin blob's bottom is the chin on a clean-shaven face.  Under a beard
+    # or moustache it stops early, so it is extended by part of the face height.
+    silhouette_chin = HEAD_BOTTOM_IN_BOX - int(round(0.10 * content_h))
+    lowest_chin = HEAD_BOTTOM_IN_BOX - int(round(0.02 * content_h))
+    chin_y = silhouette_chin
+    if face_bottom >= eye_y + 0.14 * content_h:
+        if bearded:
+            chin_y = face_bottom + int(round(0.45 * max(1, face_bottom - face_top)))
+        else:
+            chin_y = face_bottom + int(round(0.03 * content_h))
+    chin_y = int(min(chin_y, lowest_chin))
+    face_h = max(48.0, chin_y - eye_y)
+    face_w = float(max(eye_gap * 1.9, 120.0))
+
+    mouth_y = eye_y + 0.60 * face_h
+    mouth_w = float(max(46, min(84, eye_gap * 0.70)))
+
+    moustache = None
+    if bearded:
+        found = _moustache_layer(head, alpha, val, eye_cx, eye_y, chin_y, face_w)
+        # Only lift the mouth if the moustache really ends above it; a beard
+        # outline can otherwise drag the mouth down onto the collar.
+        if found is not None and found[1] < mouth_y - 4:
+            moustache = found
+            mouth_y = max(mouth_y, found[1] + 3)
+    mouth_y = min(mouth_y, chin_y - 0.06 * face_h)
     mouth_y = max(mouth_y, eye_y + 0.34 * face_h)
-    mouth_w = float(max(40, min(76, int(round(face_width * 0.30)))))
+
+    # A drawn grin leaves white teeth between dark lips.  A white moustache or
+    # beard is also bright, so a candidate must be a single wide blob centred
+    # on the face, with dark pixels above and below it.
+    teeth = (alpha & (val >= 0.82) & (sat <= 0.24)).astype(np.uint8)
+    teeth[: int(mouth_y - 0.10 * face_h)] = 0
+    teeth[int(chin_y) :] = 0
+    teeth[:, : int(eye_cx - face_w * 0.42)] = 0
+    teeth[:, int(eye_cx + face_w * 0.42) :] = 0
+    teeth = cv2.morphologyEx(teeth, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    tcount, tlabels, tstats, tcent = cv2.connectedComponentsWithStats(teeth, 8)
+    grin: tuple[int, int, int, int, float, float] | None = None
+    for index in range(1, tcount):
+        area = int(tstats[index, cv2.CC_STAT_AREA])
+        tw = int(tstats[index, cv2.CC_STAT_WIDTH])
+        th = int(tstats[index, cv2.CC_STAT_HEIGHT])
+        tx, ty = float(tcent[index][0]), float(tcent[index][1])
+        if area < 40 or area > 2600:
+            continue
+        if tw < 1.5 * th or tw > 0.42 * face_w:
+            continue
+        if abs(tx - eye_cx) > 0.10 * face_w:
+            continue
+        blob = (tlabels == index).astype(np.uint8)
+        ring = cv2.dilate(blob, np.ones((9, 9), np.uint8)) - cv2.dilate(
+            blob, np.ones((3, 3), np.uint8)
+        )
+        ry, rx = np.nonzero(ring)
+        above = ry < ty
+        below = ry > ty
+        dark_above = (
+            float((val[ry[above], rx[above]] < 0.45).mean()) if above.any() else 0.0
+        )
+        dark_below = (
+            float((val[ry[below], rx[below]] < 0.45).mean()) if below.any() else 0.0
+        )
+        if dark_above < 0.35 or dark_below < 0.15:
+            continue
+        if grin is None or area > grin[0]:
+            grin = (area, tw, th, index, tx, ty)
+
+    patch = None
+    erase = False
+    if grin is not None:
+        _area, tw, th, _index, tx, ty = grin
+        mouth_w = float(max(44, min(96, int(round(tw * 1.35)))))
+        mouth_y = ty + th * 0.10
+        patch = (tx, ty, tw * 0.85 + 8.0, th * 1.05 + 8.0)
+        erase = True
+        # The grin's own outline would come back with the moustache mask.
+        moustache = None
+
     return {
         "eyes": [(e[0], e[1], e[2], e[3]) for e in eyes],
         "eye_cx": eye_cx,
         "eye_y": eye_y,
         "mouth": (eye_cx, mouth_y, mouth_w),
         "moustache": moustache[0] if moustache is not None else None,
+        "patch": patch,
+        "erase_mouth": erase,
     }
+
+
+def _patch_mouth(
+    head: Image.Image, patch: tuple[float, float, float, float], skin: str
+) -> None:
+    """Feathered skin over a drawn grin, so the mouth layers own the mouth."""
+    cx, cy, rx, ry = patch
+    mask = Image.new("L", (HEAD_SIZE, HEAD_SIZE), 0)
+    ImageDraw.Draw(mask).ellipse((cx - rx, cy - ry, cx + rx, cy + ry), fill=255)
+    mask = mask.filter(ImageFilter.GaussianBlur(3.0))
+    mask = ImageChops.multiply(
+        mask, head.getchannel("A").filter(ImageFilter.GaussianBlur(2.0))
+    )
+
+    # Match the skin around the mouth rather than the whole-face median: a
+    # shaded jaw or a beard edge would otherwise leave a pale oval.
+    arr = np.array(head)
+    ys, xs = np.mgrid[0:HEAD_SIZE, 0:HEAD_SIZE]
+    inside = ((xs - cx) / max(rx, 1.0)) ** 2 + ((ys - cy) / max(ry, 1.0)) ** 2 <= 1.0
+    ring = (
+        (arr[..., 3] > 200)
+        & ~inside
+        & (np.abs(xs - cx) < rx * 1.9)
+        & (np.abs(ys - cy) < ry * 1.9)
+    )
+    colours = arr[..., :3][ring]
+    fill_colour = skin
+    if colours.size >= 60:
+        fill_colour = _rgb_to_hex(np.percentile(colours, 55, axis=0))
+
+    fill = Image.new("RGBA", (HEAD_SIZE, HEAD_SIZE), (*_hex_to_rgb(fill_colour), 255))
+    fill.putalpha(mask)
+    head.alpha_composite(fill)
 
 
 def _moustache_layer(
@@ -1178,9 +1362,10 @@ def _model_mouths(
     mx, my, mouth_w = marks["mouth"]
     scale = max(0.55, min(1.15, mouth_w / 68.0))
     moustache = marks.get("moustache")
+    erase = bool(marks.get("erase_mouth"))
     layers: dict[str, Image.Image] = {}
     for shape in MOUTH_SHAPES:
-        if shape in ("A", "X"):
+        if shape in ("A", "X") and not erase:
             layers[shape] = Image.new("RGBA", (HEAD_SIZE, HEAD_SIZE), (0, 0, 0, 0))
             continue
         layer = _place_feature_at(

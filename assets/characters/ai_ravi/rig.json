@@ -1,0 +1,85 @@
+{
+  "name": "ai_ravi",
+  "display_name": "Ravi",
+  "display_hi": "रवि",
+  "canvas": [
+    900,
+    1350
+  ],
+  "head_anchor": [
+    210,
+    96
+  ],
+  "head_size": [
+    480,
+    480
+  ],
+  "center_x": 450,
+  "foot_y": 1325,
+  "visible_top": 40,
+  "body": "body.png",
+  "head": "head.png",
+  "eyes": {
+    "open": "eyes_open.png",
+    "closed": "eyes_closed.png"
+  },
+  "mouths": {
+    "A": "mouth_A.png",
+    "B": "mouth_B.png",
+    "C": "mouth_C.png",
+    "D": "mouth_D.png",
+    "E": "mouth_E.png",
+    "F": "mouth_F.png",
+    "G": "mouth_G.png",
+    "H": "mouth_H.png",
+    "X": "mouth_X.png"
+  },
+  "arms": {
+    "left": {
+      "idle": "arm_left_idle.png",
+      "wave": "arm_left_wave.png",
+      "point": "arm_left_point.png",
+      "explain": "arm_left_explain.png"
+    },
+    "right": {
+      "idle": "arm_right_idle.png",
+      "wave": "arm_right_wave.png",
+      "point": "arm_right_point.png",
+      "explain": "arm_right_explain.png"
+    }
+  },
+  "voice": {
+    "en": "am_adam",
+    "hi": "hm_psi",
+    "xtts_speaker": "Viraj",
+    "xtts_speaker_wav": "F:\\Voice\\xtts-webui\\speakers\\Viraj.wav",
+    "engine": "xtts",
+    "speed": 1.015,
+    "pitch": 1.04,
+    "gender": "male",
+    "age": "young"
+  },
+  "accent": "#E8A33D",
+  "palette": {
+    "skin": "#A6634A",
+    "kurta": "#7E4932",
+    "dhoti": "#ECDBB3",
+    "turban": "#85402F",
+    "saree": "#7E4932",
+    "blouse": "#7E4932",
+    "pallu": "#8D5238"
+  },
+  "gender": "male",
+  "age": "young",
+  "ai_generated": true,
+  "arms_separable": false,
+  "description": "Young man, short black hair, blue kurta, brown vest, friendly grin",
+  "source": {
+    "engine": "comfyui-flux2",
+    "sheet": "output\\character_sheets\\ai_ravi.png",
+    "prompt": "",
+    "seed": 0,
+    "head_ratio": 0.2418,
+    "head_px": 359
+  }
+}
