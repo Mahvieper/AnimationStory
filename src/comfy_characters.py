@@ -808,16 +808,6 @@ def _head_layer(
         HEAD_BOTTOM_IN_BOX - max(20, int(round(0.09 * content_h))),
         face_bottom + int(round(0.45 * max(1, face_bottom - face_top))),
     )
-    face_h = max(48, chin_y - face_top)
-
-    spacing = float(max(72, min(108, int(round(face_width * 0.46)))))
-    eye_y = face_top + int(round(0.42 * face_h))
-    mouth_y = face_top + int(round(0.76 * face_h))
-    mouth_y = min(mouth_y, chin_y - int(round(0.06 * face_h)))
-    mouth_y = max(mouth_y, eye_y + 44)
-    eye_cx = centre
-    x_shift = int(round(eye_cx - HEAD_SIZE / 2))
-    x_scale = max(0.80, min(1.18, spacing / 90.0))
 
     hair = _median_colour(
         head,
@@ -830,6 +820,30 @@ def _head_layer(
         fallback=spec.hair,
     )
     skin_shadow = _shade(skin, 0.84)
+
+    # The model already painted a face with a nose, brows and (often) a
+    # moustache.  Keep it: find the features it drew, then only add the
+    # blink and mouth layers on top.  Repainting the face threw all of that
+    # away and replaced it with a flat oval, which is what made the first
+    # AI rigs look broken.
+    marks = _detect_face_marks(head, (centre, face_top, face_bottom, face_width, skin), chin_y)
+    if marks is not None:
+        eyes_open = Image.new("RGBA", (HEAD_SIZE, HEAD_SIZE), (0, 0, 0, 0))
+        eyes_closed = _closed_eyes(head, marks["eyes"], skin)
+        mouths = _model_mouths(head, marks, spec, skin, skin_shadow)
+        return head, content_h, eyes_open, eyes_closed, mouths, skin, hair
+
+    # No readable eyes: fall back to a fully repainted, rig-standard face so
+    # the character still blinks and talks.
+    face_h = max(48, chin_y - face_top)
+    spacing = float(max(72, min(108, int(round(face_width * 0.46)))))
+    eye_y = face_top + int(round(0.42 * face_h))
+    mouth_y = face_top + int(round(0.76 * face_h))
+    mouth_y = min(mouth_y, chin_y - int(round(0.06 * face_h)))
+    mouth_y = max(mouth_y, eye_y + 44)
+    eye_cx = centre
+    x_shift = int(round(eye_cx - HEAD_SIZE / 2))
+    x_scale = max(0.80, min(1.18, spacing / 90.0))
 
     bearded = str(spec.beard_style).lower() in {"moustache", "elder"}
     _paint_face(head, eye_cx, face_top, chin_y, face_width, skin)
@@ -956,6 +970,232 @@ def _place_feature(
     return out
 
 
+def _composite_at(
+    dst: Image.Image, src: Image.Image, x: float, y: float
+) -> None:
+    """Alpha-composite ``src`` at a (possibly negative) offset, clipping edges."""
+    x, y = int(round(x)), int(round(y))
+    if x < 0:
+        src = src.crop((-x, 0, src.width, src.height))
+        x = 0
+    if y < 0:
+        src = src.crop((0, -y, src.width, src.height))
+        y = 0
+    if x + src.width > dst.width:
+        src = src.crop((0, 0, dst.width - x, src.height))
+    if y + src.height > dst.height:
+        src = src.crop((0, 0, src.width, dst.height - y))
+    if src.width > 0 and src.height > 0:
+        dst.alpha_composite(src, (x, y))
+
+
+def _place_feature_at(
+    layer: Image.Image, scale: float, dx: float, dy: float
+) -> Image.Image:
+    """Scale a feature layer around the head centre and move it into place."""
+    size = max(1, int(round(HEAD_SIZE * scale)))
+    resized = layer.resize((size, size), Image.Resampling.LANCZOS)
+    out = Image.new("RGBA", (HEAD_SIZE, HEAD_SIZE), (0, 0, 0, 0))
+    _composite_at(out, resized, dx, dy)
+    return out
+
+
+def _detect_face_marks(
+    head: Image.Image,
+    face: tuple[float, int, int, int, str],
+    chin_y: int,
+) -> dict | None:
+    """Locate the eyes and mouth the model actually drew.
+
+    The generated face is kept as art, so the animator needs real coordinates
+    for the blink patch and the mouth.  The eye whites are the only reliably
+    flat, bright regions on a cartoon face; the mouth sits below the eyes and
+    under the moustache, so its centre follows the eye midpoint.
+    """
+    centre, face_top, _face_bottom, face_width, _skin = face
+    arr = np.array(head)
+    alpha = arr[..., 3] > 200
+    hsv = cv2.cvtColor(arr[..., :3], cv2.COLOR_RGB2HSV)
+    sat = hsv[..., 1].astype(np.float32) / 255.0
+    val = hsv[..., 2].astype(np.float32) / 255.0
+
+    face_h = max(1, chin_y - face_top)
+    eye_top = max(0, int(face_top + 0.10 * face_h))
+    eye_bottom = min(HEAD_SIZE, int(face_top + 0.62 * face_h))
+    left = max(0, int(centre - face_width * 0.60))
+    right = min(HEAD_SIZE, int(centre + face_width * 0.60))
+
+    bright = (alpha & (val >= 0.70) & (sat <= 0.34)).astype(np.uint8)
+    bright[:eye_top] = 0
+    bright[eye_bottom:] = 0
+    bright[:, :left] = 0
+    bright[:, right:] = 0
+    bright = cv2.morphologyEx(bright, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+
+    count, _labels, stats, centroids = cv2.connectedComponentsWithStats(bright, 8)
+    min_area = max(40, int(HEAD_SIZE * HEAD_SIZE * 0.0004))
+    blobs: list[tuple[float, float, int, int, int]] = []
+    for index in range(1, count):
+        area = int(stats[index, cv2.CC_STAT_AREA])
+        width = int(stats[index, cv2.CC_STAT_WIDTH])
+        height = int(stats[index, cv2.CC_STAT_HEIGHT])
+        if area < min_area or width < 8 or height < 5:
+            continue
+        if not (0.45 <= width / float(height) <= 5.0):
+            continue
+        blobs.append(
+            (float(centroids[index][0]), float(centroids[index][1]), width, height, area)
+        )
+    blobs.sort(key=lambda blob: -blob[4])
+
+    eyes: list[tuple[float, float, int, int, int]] = []
+    for blob in blobs:
+        if all(abs(blob[0] - found[0]) > face_width * 0.14 for found in eyes):
+            eyes.append(blob)
+        if len(eyes) == 2:
+            break
+    if len(eyes) != 2:
+        return None
+    eyes.sort(key=lambda blob: blob[0])
+    if abs(eyes[0][1] - eyes[1][1]) > face_width * 0.16:
+        return None
+    if eyes[1][0] - eyes[0][0] < face_width * 0.16:
+        return None
+
+    eye_y = (eyes[0][1] + eyes[1][1]) / 2.0
+    eye_cx = (eyes[0][0] + eyes[1][0]) / 2.0
+
+    moustache = _moustache_layer(head, alpha, val, eye_cx, eye_y, chin_y, face_width)
+    mouth_y = eye_y + 0.60 * (chin_y - eye_y)
+    if moustache is not None:
+        mouth_y = max(mouth_y, moustache[1] + 3)
+    mouth_y = min(mouth_y, chin_y - 0.10 * face_h)
+    mouth_y = max(mouth_y, eye_y + 0.34 * face_h)
+    mouth_w = float(max(40, min(76, int(round(face_width * 0.30)))))
+    return {
+        "eyes": [(e[0], e[1], e[2], e[3]) for e in eyes],
+        "eye_cx": eye_cx,
+        "eye_y": eye_y,
+        "mouth": (eye_cx, mouth_y, mouth_w),
+        "moustache": moustache[0] if moustache is not None else None,
+    }
+
+
+def _moustache_layer(
+    head: Image.Image,
+    alpha: np.ndarray,
+    val: np.ndarray,
+    eye_cx: float,
+    eye_y: float,
+    chin_y: int,
+    face_width: float,
+) -> tuple[Image.Image, int] | None:
+    """Cut the moustache out of the face so open mouths can slide under it."""
+    dist = cv2.distanceTransform(alpha.astype(np.uint8), cv2.DIST_L2, 5)
+    y0 = int(max(0, eye_y + 0.28 * (chin_y - eye_y)))
+    y1 = int(min(HEAD_SIZE, chin_y + 8))
+    x0 = int(max(0, eye_cx - face_width * 0.55))
+    x1 = int(min(HEAD_SIZE, eye_cx + face_width * 0.55))
+    mask = np.zeros(val.shape, np.uint8)
+    if y1 <= y0 or x1 <= x0:
+        return None
+    mask[y0:y1, x0:x1] = (
+        (val[y0:y1, x0:x1] < 0.46) & (dist[y0:y1, x0:x1] > 4.0)
+    ).astype(np.uint8)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    if int(mask.sum()) < 150:
+        return None
+    rows = np.nonzero(mask.sum(axis=1) > 2)[0]
+    if rows.size == 0:
+        return None
+    layer = head.copy()
+    layer.putalpha(
+        ImageChops.multiply(head.getchannel("A"), Image.fromarray(mask * 255))
+    )
+    return layer, int(rows[-1])
+
+
+def _closed_eyes(
+    head: Image.Image,
+    eyes: list[tuple[float, float, int, int]],
+    skin: str,
+) -> Image.Image:
+    """A skin patch plus lash line over the model's open eyes."""
+    layer = head.copy()
+    mask = Image.new("L", (HEAD_SIZE, HEAD_SIZE), 0)
+    draw = ImageDraw.Draw(mask)
+    for cx, cy, width, height in eyes:
+        rx = width * 0.62 + max(6.0, width * 0.10)
+        ry = height * 0.62 + max(5.0, height * 0.10)
+        draw.ellipse((cx - rx, cy - ry, cx + rx, cy + ry), fill=255)
+    mask = mask.filter(ImageFilter.GaussianBlur(2.5))
+    mask = ImageChops.multiply(
+        mask, head.getchannel("A").filter(ImageFilter.GaussianBlur(2.0))
+    )
+    patch = Image.new("RGBA", (HEAD_SIZE, HEAD_SIZE), (*_hex_to_rgb(skin), 255))
+    patch.putalpha(mask)
+    layer.alpha_composite(patch)
+
+    draw = ImageDraw.Draw(layer)
+    lash = "#2B1A12"
+    for cx, cy, width, height in eyes:
+        half = max(8.0, width * 0.52)
+        draw.arc(
+            (cx - half, cy - height * 0.42, cx + half, cy + height * 0.34),
+            18,
+            162,
+            fill=lash,
+            width=max(3, int(round(height * 0.12))),
+        )
+        for dx in (-0.55, 0.55):
+            draw.line(
+                [
+                    (cx + half * dx, cy + height * 0.10),
+                    (cx + half * dx * 1.22, cy + height * 0.30),
+                ],
+                fill=lash,
+                width=max(2, int(round(height * 0.06))),
+            )
+    return layer
+
+
+def _model_mouths(
+    head: Image.Image,
+    marks: dict,
+    spec: CharacterSpec,
+    skin: str,
+    skin_shadow: str,
+) -> dict[str, Image.Image]:
+    """Mouth layers placed on the model's mouth; A/X stay transparent."""
+    feature_spec = replace(
+        spec,
+        skin=skin,
+        skin_shadow=skin_shadow,
+        lip=_mix(skin, "#B0524A", 0.55),
+        eye="#2B1A12",
+    )
+    mx, my, mouth_w = marks["mouth"]
+    scale = max(0.55, min(1.15, mouth_w / 68.0))
+    moustache = marks.get("moustache")
+    layers: dict[str, Image.Image] = {}
+    for shape in MOUTH_SHAPES:
+        if shape in ("A", "X"):
+            layers[shape] = Image.new("RGBA", (HEAD_SIZE, HEAD_SIZE), (0, 0, 0, 0))
+            continue
+        layer = _place_feature_at(
+            draw_mouth(feature_spec, shape),
+            scale,
+            mx - 240.0 * scale,
+            my - 352.0 * scale,
+        )
+        if moustache is not None:
+            _composite_at(layer, moustache, 0, 0)
+        layers[shape] = layer
+    return layers
+
+
+
 # ---------------------------------------------------------------------------
 # Body and arms
 # ---------------------------------------------------------------------------
@@ -999,40 +1239,15 @@ def _body_layer(
         1.0,
     )
     arr[..., 3] = (arr[..., 3].astype(np.float32) * ramp[:, None]).astype(np.uint8)
+    # The retained band still carries the model's hair and sheet background.
+    # Repaint it with the chin's own tone so no dark sliver peeks out beside
+    # the neck when the head layer does not cover it exactly.
+    chin_row = min(arr.shape[0] - 1, chin_src + int(round(6 / max(scale, 1e-6))))
+    if chin_row > 0:
+        arr[: max(0, chin_src), :, :3] = arr[chin_row, :, :3][None, :, :]
 
     body = _paste_scaled(Image.fromarray(arr), scale, position)
-    chin = position[1] + int(round((geom.head[3] - geom.bbox[1]) * scale))
-    _fill_neck_gap(body, min(chin, _anchor_y_from_geom(geom, scale, position) + HEAD_BOTTOM_IN_BOX))
     return body
-
-
-def _fill_neck_gap(body: Image.Image, chin: int) -> None:
-    """Extend the collar up under the chin so a nod never opens a hole.
-
-    Only transparent pixels are touched, so the generated neck and clothing
-    are never painted over; the head hides the filled band.
-    """
-    arr = np.array(body)
-    alpha = arr[..., 3]
-    x0, x1 = CENTER_X - 130, CENTER_X + 130
-    top = max(0, chin - 58)
-    bottom = min(CHAR_H - 1, chin + 26)
-    if bottom <= top:
-        return
-    rgb = arr[..., :3]
-    for y in range(bottom - 1, top - 1, -1):
-        below = alpha[y + 1, x0:x1]
-        row = alpha[y, x0:x1]
-        hole = (row < 30) & (below >= 30)
-        if bool(hole.any()):
-            rgb[y, x0:x1][hole] = rgb[y + 1, x0:x1][hole]
-            alpha[y, x0:x1][hole] = 255
-    body.paste(Image.fromarray(arr), (0, 0))
-
-
-def _anchor_y_from_geom(geom: Geometry, scale: float, position: tuple[int, int]) -> int:
-    """Inverse of the alignment: where the sheet's head top landed."""
-    return position[1] + int(round((geom.head[1] - geom.bbox[1]) * scale)) - HEAD_TOP_IN_BOX
 
 
 def _arm_layers(
@@ -1560,8 +1775,11 @@ def _self_test() -> int:
     checks = {
         "body": (out_dir / "body.png", (CHAR_W, CHAR_H)),
         "head": (out_dir / "head.png", (HEAD_SIZE, HEAD_SIZE)),
-        "eyes": (out_dir / "eyes_open.png", (HEAD_SIZE, HEAD_SIZE)),
-        "mouth": (out_dir / "mouth_X.png", (HEAD_SIZE, HEAD_SIZE)),
+        # eyes_open is transparent on purpose: the model's own eyes show
+        # through, and only the blink patch needs pixels.
+        "eyes_open": (out_dir / "eyes_open.png", (HEAD_SIZE, HEAD_SIZE)),
+        "eyes": (out_dir / "eyes_closed.png", (HEAD_SIZE, HEAD_SIZE)),
+        "mouth": (out_dir / "mouth_D.png", (HEAD_SIZE, HEAD_SIZE)),
         "arm": (out_dir / "arm_left_wave.png", (CHAR_W, CHAR_H)),
     }
     for name, (file, expected) in checks.items():
@@ -1570,7 +1788,7 @@ def _self_test() -> int:
                 raise SystemExit(f"{name}: {image.size} != {expected}")
             # Arm layers stay empty when the generated arms are painted into
             # the torso; the files must still exist and match the canvas.
-            if image.getbbox() is None and name != "arm":
+            if image.getbbox() is None and name not in ("arm", "eyes_open"):
                 raise SystemExit(f"{name}: layer is empty")
     print(f"sheet    {sheet}")
     print(f"rig      {rig_path}")

@@ -356,10 +356,14 @@ How a sheet becomes a rig:
 2. The background is keyed out (green or white, with a spill-safe fringe) and
    the head, neck, shoulders, torso and any detached arms are measured from the
    alpha profile.
-3. The head is cropped into the 480 px box and the face is repainted as flat
-   vector art — skin, brows, nose, moustache — so every character gets the same
-   eye and mouth geometry, then `eyes_open/closed` and the nine `mouth_*`
-   layers are placed on the detected face.
+3. The head is cropped into the 480 px box and the model's face is kept. The
+   slicer finds the eye whites and the mouth under the moustache, then adds
+   only what the animator needs: a feathered blink patch with a lash line over
+   the real eyes, and the nine `mouth_*` layers placed on the real mouth
+   (shapes `A`/`X` are transparent so the drawn closed mouth shows). The
+   moustache is cut out of the face and pasted back on top of every open
+   mouth, so talking never erases it. If the eyes cannot be found, the rig
+   falls back to a fully repainted vector face.
 4. The body and head are aligned to `head_anchor`/`head_size`, so
    `rig.json`, the animator and the dashboard treat it exactly like a drawn
    character.
