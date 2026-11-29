@@ -35,6 +35,8 @@ from .timeline import DialogueClip, SceneTimeline
 from .utils import get_logger
 
 OVERSCAN = 1.2
+# Seconds a cutout takes to swing from one profile to the other.
+TURN_SECONDS = 0.16
 # Whole-figure height by age, so a child is not the same size as an adult.
 AGE_HEIGHT = {"child": 0.72, "young": 1.0, "middle": 0.98, "elder": 0.93}
 MAX_ZOOM = 1.12
@@ -331,7 +333,7 @@ class CharInstance:
         return head_x, head_y, head_w, head_h
 
     # -- frame composition ------------------------------------------------
-    def draw(self, frame: Image.Image, state: CharState, t: float) -> None:
+    def draw(self, frame: Image.Image, state: CharState, t: float, mirror: float = 0.0) -> None:
         breath = math.sin(2 * math.pi * 0.27 * t + self.breath_phase) * 1.7 * self.scale
         talk = 0.0
         if state.speaking:
@@ -384,9 +386,19 @@ class CharInstance:
         )
         composite_clipped(canvas, head, head_pos)
 
-        if self.mirror:
-            canvas = canvas.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
-        composite_clipped(frame, canvas, (int(round(self.left)), int(round(self.top))))
+        if mirror > 0.001:
+            # Squash the cutout through its own edge and come back mirrored:
+            # a flat puppet turning, rather than a ghostly cross-fade.
+            width = canvas.width
+            squash = max(0.02, abs(math.cos(math.pi * mirror)))
+            new_w = max(1, int(round(width * squash)))
+            canvas = canvas.resize((new_w, canvas.height), Image.Resampling.BILINEAR)
+            if mirror >= 0.5:
+                canvas = canvas.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+            left = self.left + (width - new_w) / 2.0
+        else:
+            left = self.left
+        composite_clipped(frame, canvas, (int(round(left)), int(round(self.top))))
 
     def draw_shadow(self, frame: Image.Image) -> None:
         if self.shadow is not None:
@@ -479,6 +491,7 @@ class SceneRenderer:
         self.overlay = self._build_overlay(scene)
         self.characters = self._build_cast(scene)
         self.char_by_name = {instance.name: instance for instance in self.characters}
+        self.facing = self._build_facing()
         self.props_back, self.props_front = self._build_props(scene)
         self.shots = self._build_shots(scene)
         self.particles = self._build_particles(scene)
@@ -640,6 +653,66 @@ class SceneRenderer:
         if index % 2 == 1:
             return "close", (speaker,)
         return "two", (speaker, partner)
+
+    def _build_facing(self) -> dict[str, list[tuple[float, float]]]:
+        """Keyframed turn direction for every character, in scene time.
+
+        The art is drawn looking to the right, so mirroring a character turns
+        them to the left.  A speaker looks at the person they are talking to
+        and every listener looks at the speaker, which keeps a conversation
+        turned inward instead of both people staring off the same edge.
+        """
+        names = [instance.name for instance in self.characters]
+        xs = {instance.name: instance.placement.x_pos for instance in self.characters}
+        tracks: dict[str, list[tuple[float, float]]] = {}
+        for instance in self.characters:
+            default = 1.0 if instance.placement.facing == "left" else 0.0
+            tracks[instance.name] = [(0.0, default)]
+        clips = [clip for clip in self.scene.clips if not clip.is_narration]
+        for index, clip in enumerate(clips):
+            speaker = clip.speaker
+            if speaker not in xs:
+                continue
+            partner = None
+            neighbours = []
+            if index > 0:
+                neighbours.append(clips[index - 1].speaker)
+            if index + 1 < len(clips):
+                neighbours.append(clips[index + 1].speaker)
+            for other in neighbours:
+                if other != speaker and other in xs:
+                    partner = other
+                    break
+            if partner is None:
+                others = [name for name in names if name != speaker]
+                if others:
+                    partner = min(others, key=lambda name: abs(xs[name] - xs[speaker]))
+            for name in names:
+                target = xs.get(partner) if name == speaker else xs[speaker]
+                if target is None or abs(target - xs[name]) < 0.02:
+                    continue
+                value = 1.0 if target < xs[name] else 0.0
+                if tracks[name][-1][1] != value:
+                    tracks[name].append((float(clip.start), value))
+        return tracks
+
+    def _mirror_at(self, name: str, t: float) -> float:
+        """Flip amount 0..1 for one character, eased across a turn."""
+        track = self.facing.get(name)
+        if not track:
+            return 0.0
+        value = track[0][1]
+        changed_at = None
+        for start, target in track[1:]:
+            if start > t + 1e-6:
+                break
+            if target != value:
+                changed_at = start
+            value = target
+        if changed_at is None:
+            return value
+        progress = smoothstep(max(0.0, min(1.0, (t - changed_at) / TURN_SECONDS)))
+        return (1.0 - value) + (value - (1.0 - value)) * progress
 
     def _build_shots(self, scene: SceneTimeline) -> list[Shot]:
         """Cut the scene into wide / close / two-shot camera setups."""
@@ -880,7 +953,7 @@ class SceneRenderer:
                 instance.phase,
                 instance.blink_offset,
             )
-            instance.draw(frame, state, t)
+            instance.draw(frame, state, t, self._mirror_at(instance.name, t))
 
         for prop in self.props_front:
             prop.draw(frame)

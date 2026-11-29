@@ -72,3 +72,36 @@ def spread_stage(
         center = cursor + widths[index] / 2.0
         placement.x_pos = round(max(left, min(right, center)), 4)
         cursor += widths[index] + gap
+
+    orient_cast(scene)
+
+
+def orient_cast(scene: Scene) -> None:
+    """Turn the cast inward so neighbours look at each other, not off-screen.
+
+    The rigs are drawn in three-quarter view looking to the right, so the
+    character on the right half of the stage has to be mirrored to look left.
+    Everyone turns toward the first person to speak, who in turn looks at the
+    rest of the group; a single character keeps the planner's direction.
+    """
+    placements = list(scene.characters_on_stage)
+    if len(placements) < 2:
+        return
+    xs = {placement.name: placement.x_pos for placement in placements}
+    speaker = ""
+    for turn in scene.dialogue_turns:
+        if turn.speaker in xs:
+            speaker = turn.speaker
+            break
+    if speaker:
+        others = [x for name, x in xs.items() if name != speaker]
+        focus = sum(others) / len(others)
+        anchor = xs[speaker]
+    else:
+        anchor = sum(xs.values()) / len(xs)
+        focus = anchor
+    for placement in placements:
+        target = focus if placement.name == speaker else anchor
+        if abs(target - placement.x_pos) < 0.02:
+            continue
+        placement.facing = "right" if target > placement.x_pos else "left"

@@ -467,6 +467,8 @@ storyboard into the single-narrator cutout format:
 - one narrator voice reads every role (first woman who speaks, or the
   character named in the storyboard's `narrator` field),
 - the camera holds a waist-up two-shot instead of cutting to close-ups,
+- characters turn toward whoever is speaking (and speakers turn toward the
+  person they answer), so a conversation is staged face to face,
 - mouths cycle through three shapes (closed / mid / wide) at roughly 3 changes
   per second.
 
