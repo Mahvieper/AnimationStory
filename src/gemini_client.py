@@ -142,8 +142,9 @@ def chat(
         raise RuntimeError("Gemini request had no user message")
 
     timeout = float(timeout or config.GEMINI_TIMEOUT)
-    # Storyboards are long; the free tier still allows a generous output.
-    token_budget = max(8192, int(max_tokens))
+    # Storyboards are long (a six-minute film can need 8-10k output tokens);
+    # every current Gemini text model allows well over 16k output tokens.
+    token_budget = max(16384, int(max_tokens))
 
     last_error: Exception | None = None
     for attempt in range(2):

@@ -233,6 +233,7 @@ def storyboard_json_schema(
     backgrounds: list[str],
     min_scenes: int = 3,
     max_scenes: int = 5,
+    max_turns: int = 4,
 ) -> dict:
     """Flat JSON schema for Ollama structured outputs.
 
@@ -339,7 +340,7 @@ def storyboard_json_schema(
                         "dialogue_turns": {
                             "type": "array",
                             "minItems": 1,
-                            "maxItems": 4,
+                            "maxItems": max(1, int(max_turns)),
                             "items": {
                                 "type": "object",
                                 "properties": {

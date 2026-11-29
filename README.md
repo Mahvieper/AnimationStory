@@ -75,7 +75,7 @@ python main.py (--idea TEXT | --script TEXT | --script-file PATH | --storyboard 
                [--lang en|hi|hinglish]
                [--output PATH] [--workdir PATH]
                [--model NAME] [--provider auto|gemini|ollama] [--no-llm]
-               [--scenes 1-6] [--target-seconds N] [--cast a,b,c]
+               [--scenes 1-8] [--target-seconds N] [--cast a,b,c]
                [--style TEXT] [--voices-file PATH]
                [--no-subtitles] [--no-assets] [--no-ai-backgrounds] [--no-xtts]
                [--storytime] [--force] [--encoder NAME] [--stills] [--preview-only] [--verbose]

@@ -79,7 +79,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--output", type=Path, help="Final MP4 path")
     parser.add_argument("--workdir", type=Path, help="Intermediate files directory")
     parser.add_argument("--model", help="Model override (Gemini or Ollama name)")
-    parser.add_argument("--scenes", type=int, help="Force the number of scenes (1-6)")
+    parser.add_argument("--scenes", type=int, help="Force the number of scenes (1-8)")
     parser.add_argument(
         "--target-seconds",
         type=float,

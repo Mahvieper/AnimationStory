@@ -428,14 +428,19 @@ def plan_shape(
     target_seconds: float | None,
 ) -> tuple[int, int, int]:
     """Return (scenes, min turns per scene, max turns per scene)."""
-    scenes = max(1, min(6, int(scene_count or 3)))
+    scenes = max(1, min(config.MAX_SCENES, int(scene_count or 3)))
     if not target_seconds:
         return scenes, 2, 3
-    # ~3.2 s of speech per line once gaps and pauses are included.
-    lines_total = max(scenes, round(float(target_seconds) / 3.2))
-    per_scene = lines_total / scenes
-    low = max(1, min(4, int(per_scene) - 1))
-    high = max(low, min(5, int(round(per_scene)) + 1))
+    # A spoken cue runs ~4.6 s once narration, pauses and pads are included.
+    # Budget the whole film in cues, then subtract the 1-2 narration lines so
+    # the returned range is dialogue turns only.
+    cues_total = max(scenes * 3, round(float(target_seconds) / 4.6))
+    per_scene = cues_total / float(scenes)
+    turns = per_scene - 2.0
+    # Models reliably pick the bottom of the requested range, so bias it up
+    # one turn to land near the target instead of ~15% under it.
+    low = max(2, min(10, int(round(turns)) + 1))
+    high = max(low, min(12, low + 1))
     return scenes, low, high
 
 
@@ -751,7 +756,9 @@ def plan_with_ollama(
     fixed_cast = bool(cast)
     backgrounds = config.available_backgrounds()
     scenes, line_min, line_max = plan_shape(scene_count, target_seconds)
-    schema = storyboard_json_schema(characters, backgrounds, scenes, scenes)
+    schema = storyboard_json_schema(
+        characters, backgrounds, scenes, scenes, max_turns=line_max
+    )
     gemini_first = (
         config.STORY_PROVIDER in {"auto", "gemini"} and gemini_client.available()
     )
@@ -814,6 +821,7 @@ def plan_with_ollama(
                 chosen,
                 attempt_schema,
                 temperature=temperature,
+                num_predict=8192 if scenes >= 6 else 4096,
             )
             data = _extract_json(raw)
             storyboard = Storyboard.model_validate(data)
@@ -1161,7 +1169,7 @@ def _fit_fallback(
             storyboard.scenes = kept
 
     if scene_count:
-        scenes = max(1, min(6, int(scene_count)))
+        scenes = max(1, min(config.MAX_SCENES, int(scene_count)))
         if not storyboard.scenes:
             return storyboard
         if len(storyboard.scenes) > scenes:

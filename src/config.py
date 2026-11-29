@@ -44,7 +44,10 @@ SCENE_INTRO_PAD = 1.1
 SCENE_OUTRO_PAD = 0.75
 DEFAULT_PAUSE_BEFORE = 0.18
 DEFAULT_PAUSE_AFTER = 0.35
-MAX_SCENE_SECONDS = 45.0
+MAX_SCENE_SECONDS = float(os.environ.get("CSP_MAX_SCENE_SECONDS", "45"))
+# A 6-minute story needs eight ~45 s scenes; the storyboard writer, schema and
+# dashboard all read this cap so longer films stay possible.
+MAX_SCENES = int(os.environ.get("CSP_MAX_SCENES", "8"))
 
 # Character placement: a scale of 1.0 means this many pixels of visible
 # character height at 1080p.  Keeps the cast readable without filling frame.
