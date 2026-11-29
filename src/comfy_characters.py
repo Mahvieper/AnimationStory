@@ -965,26 +965,17 @@ def _remove_arms(
     *,
     sides: tuple[str, ...] = ("left", "right"),
 ) -> np.ndarray:
-    """Clear the separated arm components (or a vertical band fallback)."""
+    """Clear the arm components that were cut into their own layers.
+
+    Only real, separated arm components are removed.  When the arms are painted
+    into the torso they stay on the body (and the arm layers are empty), so the
+    kurta is never punched through with a rectangular hole.
+    """
     out = alpha.copy()
-    height, width = out.shape
-    bbox_left, bbox_top = geom.bbox[0], geom.bbox[1]
     for side in sides:
         mask = geom.arms.get(side)
         if mask is not None:
             out[mask] = 0
-            continue
-        y0 = max(0, geom.shoulder_y - bbox_top - int(geom.fig_h * 0.05))
-        y1 = min(height, geom.hip_y - bbox_top + int(geom.fig_h * 0.06))
-        if side == "left":
-            x0, x1 = 0, int(round(geom.center_x - geom.torso_half + 6)) - bbox_left
-        else:
-            x0, x1 = int(round(geom.center_x + geom.torso_half - 6)) - bbox_left, width
-        x0, x1 = max(0, x0), min(width, x1)
-        if x1 > x0 and y1 > y0:
-            band = out[y0:y1, x0:x1]
-            band[band > 0] = 0
-            out[y0:y1, x0:x1] = band
     return out
 
 

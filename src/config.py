@@ -618,7 +618,7 @@ def character_profile(name: str) -> dict:
             profile.update(
                 {
                     "display_name": rig.get("display_name", profile.get("display_name", name)),
-                    "display_hi": rig.get("display_hi", profile.get("display_hi", "")),
+                    "display_hi": rig.get("display_hi") or profile.get("display_hi", ""),
                     "voice_en": voice.get("en", profile.get("voice_en", "am_onyx")),
                     "voice_hi": voice.get("hi", profile.get("voice_hi", "hm_omega")),
                     "xtts_speaker": voice.get(
