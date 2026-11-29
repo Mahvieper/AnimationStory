@@ -363,6 +363,9 @@ How a sheet becomes a rig:
 4. The body and head are aligned to `head_anchor`/`head_size`, so
    `rig.json`, the animator and the dashboard treat it exactly like a drawn
    character.
+5. The rig borrows a cloned reference WAV from a starter of the same gender
+   (`viraj_kisan`, `anita_behen`, …), so the cast manager can keep the new
+   character on Chatterbox instead of dropping to a stock XTTS speaker.
 
 Limits worth knowing:
 
