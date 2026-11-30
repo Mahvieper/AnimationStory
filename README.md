@@ -74,11 +74,11 @@ from `assets/voices`, choose the language, and adjust exaggeration / cfg weight.
 It drives the same resident worker as the film pipeline, so a line that sounds
 right here sounds the same in a scene, and it needs no extra Python packages.
 
-The **Clone a voice** card records or uploads 5–20 s of speech, normalises it
-to a clean 24 kHz mono WAV, saves it to `assets/voices/uploads` with a sidecar
-JSON (so the story dashboard can cast it), and plays both the reference and a
-cloned line side by side. Recording needs microphone permission; a file upload
-works everywhere.
+The **Clone a voice** card records or uploads 5–20 s of speech (anything longer
+is trimmed to 45 s automatically), normalises it to a clean 24 kHz mono WAV,
+saves it to `assets/voices/uploads` with a sidecar JSON (so the story dashboard
+can cast it), and plays both the reference and a cloned line side by side.
+Recording needs microphone permission; a file upload works everywhere.
 
 ```powershell
 .\Start-Chatterbox.bat

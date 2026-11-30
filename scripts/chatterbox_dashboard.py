@@ -106,8 +106,37 @@ def _default_voice(rows: list[dict]) -> str:
     return rows[0]["path"] if rows else ""
 
 
-def _normalize_reference(raw: bytes, suffix: str) -> tuple[bytes, float]:
-    """Turn any uploaded/recorded audio into a clean 24 kHz mono PCM WAV."""
+def _probe_seconds(path: Path) -> float:
+    """Best-effort source duration; 0 when ffprobe cannot tell."""
+    try:
+        proc = subprocess.run(
+            [
+                config.FFPROBE,
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "default=nw=1:nk=1",
+                str(path),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        if proc.returncode == 0:
+            return float((proc.stdout or "").strip() or 0)
+    except Exception:  # noqa: BLE001 - missing ffprobe, odd file, timeout
+        pass
+    return 0.0
+
+
+def _normalize_reference(raw: bytes, suffix: str) -> tuple[bytes, float, float]:
+    """Turn any uploaded/recorded audio into a clean 24 kHz mono PCM WAV.
+
+    Returns ``(wav_bytes, seconds, trimmed_from)``; clips longer than 45 s are
+    cut to 45 s and ``trimmed_from`` holds the original length.
+    """
     if not raw:
         raise ValueError("The audio file is empty.")
     if len(raw) > MAX_REFERENCE_BYTES:
@@ -118,6 +147,7 @@ def _normalize_reference(raw: bytes, suffix: str) -> tuple[bytes, float]:
     dst = OUT_DIR / f".ref-dst-{stem}.wav"
     try:
         src.write_bytes(raw)
+        original = _probe_seconds(src)
         try:
             proc = subprocess.run(
                 [
@@ -129,6 +159,8 @@ def _normalize_reference(raw: bytes, suffix: str) -> tuple[bytes, float]:
                     "-i",
                     str(src),
                     "-vn",
+                    "-t",
+                    "45",
                     "-ac",
                     "1",
                     "-ar",
@@ -158,9 +190,8 @@ def _normalize_reference(raw: bytes, suffix: str) -> tuple[bytes, float]:
     seconds = frames / float(rate)
     if seconds < 1.0:
         raise ValueError("That clip is too short — use at least 2 seconds of clean speech.")
-    if seconds > 45.0:
-        raise ValueError("That clip is too long — keep the reference under 45 seconds.")
-    return data, seconds
+    trimmed_from = round(original, 1) if original > 45.05 else 0.0
+    return data, seconds, trimmed_from
 
 
 def save_clone(payload: dict) -> dict:
@@ -175,7 +206,7 @@ def save_clone(payload: dict) -> dict:
         return {"ok": False, "message": f"Could not decode the audio: {exc}"}
     suffix = Path(str(payload.get("filename") or "clip.bin")).suffix.lower()[:10] or ".bin"
     try:
-        data, seconds = _normalize_reference(raw, suffix)
+        data, seconds, trimmed_from = _normalize_reference(raw, suffix)
     except ValueError as exc:
         return {"ok": False, "message": str(exc)}
 
@@ -202,6 +233,7 @@ def save_clone(payload: dict) -> dict:
             "path": str(reference),
             "file": reference.name,
             "seconds": round(seconds, 2),
+            "trimmed_from": trimmed_from,
             "gender": entry["gender"],
             "age": entry["age"],
             "language": language,
@@ -433,7 +465,7 @@ PAGE = """<!doctype html>
     <div class="cardhead">
       <div>
         <h2>Clone a voice</h2>
-        <p class="sub2">Upload a clip or record 5–20 seconds of clean speech. It is saved to <code>assets/voices/uploads</code>, joins the cast picker, and can be auditioned below.</p>
+        <p class="sub2">Upload a clip or record 5–20 seconds of clean speech. Anything longer than 45 s is trimmed automatically, then saved to <code>assets/voices/uploads</code>, where the cast picker can use it.</p>
       </div>
       <span class="pill" id="clonePill"><span class="dot"></span><span id="clonePillText">idle</span></span>
     </div>
@@ -731,6 +763,9 @@ PAGE = """<!doctype html>
       $("#voice").value = voice.path;
       refPlayer.src = result.reference_url + "?t=" + Date.now();
       clonePlayers.style.display = "";
+      const trimNote = voice.trimmed_from
+        ? " · trimmed from " + voice.trimmed_from + "s"
+        : "";
       if (result.preview && result.preview.url) {
         clonePreviewBox.style.display = "";
         clonePlayer.src = result.preview.url + "?t=" + Date.now();
@@ -738,16 +773,17 @@ PAGE = """<!doctype html>
         setClonePill("ready", "clone ready");
         cloneHint.textContent = "Saved. The new voice is selected above — press Speak to use it.";
         cloneOut.innerHTML =
-          "<b>" + voice.seconds + "s</b> reference · <b>" + result.preview.seconds +
-          "s</b> preview · saved as <b>" + voice.label + "</b><br>" + voice.path;
+          "<b>" + voice.seconds + "s</b> reference" + trimNote + " · <b>" +
+          result.preview.seconds + "s</b> preview · saved as <b>" + voice.label +
+          "</b><br>" + voice.path;
       } else {
         clonePreviewBox.style.display = "none";
         setClonePill("ready", "saved");
         cloneHint.textContent =
           "Saved, but the preview could not render: " + (result.preview_error || "unknown error");
         cloneOut.innerHTML =
-          "<b>" + voice.seconds + "s</b> reference · saved as <b>" + voice.label +
-          "</b><br>" + voice.path;
+          "<b>" + voice.seconds + "s</b> reference" + trimNote + " · saved as <b>" +
+          voice.label + "</b><br>" + voice.path;
       }
     } catch (err) {
       cloneHint.textContent = "Save failed: " + err.message;
