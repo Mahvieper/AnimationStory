@@ -48,6 +48,11 @@ RE_MASTER = re.compile(r"Master ready: (?P<name>\S+) \| (?P<head>.*)")
 RE_DONE = re.compile(r"DONE in ([0-9:.]+)")
 RE_STILLS = re.compile(r"Still: (.+)$")
 
+# One upload at a time per video; the page polls this instead of holding a
+# request open for the length of a 200 MB upload.
+YOUTUBE_LOCK = threading.Lock()
+YOUTUBE_JOBS: dict[str, dict] = {}
+
 
 def _slugify(name: str) -> str:
     slug = re.sub(r"[^A-Za-z0-9_-]+", "-", (name or "").strip()).strip("-").lower()
@@ -133,6 +138,8 @@ class Job:
         self.workdir: Path | None = None
         self.voice_file: Path | None = None
         self.config_used: dict = {}
+        self.auto_publish = False
+        self.youtube_privacy = config.YOUTUBE_PRIVACY
         self._stop_requested = False
         self._lines: deque[tuple[int, str, str]] = deque(maxlen=1500)
         self._next_idx = 0
@@ -328,6 +335,10 @@ class Job:
         if source == "storyboard" and not storyboard:
             return False, "Choose a saved storyboard."
         preview_only = bool(payload.get("preview_only"))
+        auto_publish = bool(payload.get("auto_publish")) and not preview_only
+        youtube_privacy = str(payload.get("youtube_privacy") or config.YOUTUBE_PRIVACY).lower()
+        if youtube_privacy not in {"public", "unlisted", "private"}:
+            youtube_privacy = config.YOUTUBE_PRIVACY
         name = _slugify(payload.get("output_name") or "dashboard_story")
         output_path = (config.OUTPUT_DIR / f"{name}.mp4").resolve()
         workdir = (config.OUTPUT_DIR / f"{name}_work").resolve()
@@ -452,6 +463,8 @@ class Job:
             self.output_path = output_path
             self.workdir = workdir
             self.voice_file = voice_file
+            self.auto_publish = auto_publish
+            self.youtube_privacy = youtube_privacy
             self.config_used = {
                 "source": source,
                 "language": language,
@@ -460,6 +473,8 @@ class Job:
                 "cast": payload.get("cast"),
                 "captions": payload.get("captions", True),
                 "preview_only": preview_only,
+                "auto_publish": auto_publish,
+                "youtube_privacy": youtube_privacy,
             }
             self._stop_requested = False
             self._lines.clear()
@@ -520,6 +535,12 @@ class Job:
                         try:
                             extras = [self.voice_file] if self.voice_file else []
                             _register_video(self.output_path, extras)
+                            if self.auto_publish:
+                                threading.Thread(
+                                    target=_auto_publish_video,
+                                    args=(self.output_path.stem, self.youtube_privacy),
+                                    daemon=True,
+                                ).start()
                         except Exception as exc:  # noqa: BLE001
                             self.log_line(f"Could not add video to the list: {exc}", "WARNING")
                 else:
@@ -691,6 +712,9 @@ def _seed_videos() -> list[dict]:
                     fresh["published"] = bool(row.get("published"))
                     if row.get("publish_dir"):
                         fresh["publish_dir"] = row["publish_dir"]
+                    for key in ("youtube_id", "youtube_url", "youtube_privacy"):
+                        if row.get(key):
+                            fresh[key] = row[key]
                     records.append(fresh)
         known = {row.get("output") for row in records}
         for output in config.OUTPUT_DIR.glob("*.mp4"):
@@ -766,6 +790,9 @@ def _video_summaries() -> list[dict]:
                 "mtime": mtime,
                 "published": bool(row.get("published")),
                 "thumbnail_is_frame0": bool(row.get("thumbnail_is_frame0")),
+                "youtube_id": row.get("youtube_id") or "",
+                "youtube_url": row.get("youtube_url") or "",
+                "youtube_privacy": row.get("youtube_privacy") or "",
                 "url": f"/files/{_rel(output)}",
                 "thumb_url": f"/files/{thumb}" if thumb else "",
             }
@@ -1045,13 +1072,28 @@ def _publish_finalize(payload: dict) -> dict:
                 break
         _write_videos(rows)
 
-    return {
+    result = {
         "ok": True,
         "message": "Publish package saved.",
         "folder": _rel(folder),
         "thumbnail_url": f"/files/{_rel(thumb_target)}" if thumb_target.is_file() else "",
         "package": package,
     }
+
+    if payload.get("upload"):
+        record = _find_video(slug)
+        privacy = str(payload.get("privacy") or config.YOUTUBE_PRIVACY).lower()
+        if privacy not in {"public", "unlisted", "private"}:
+            privacy = config.YOUTUBE_PRIVACY
+        if record is None:
+            result["youtube"] = {"ok": False, "message": "Video vanished from the archive."}
+        else:
+            result["youtube"] = _start_youtube_upload(record, package, privacy)
+            if result["youtube"].get("ok"):
+                result["message"] = "Publish package saved; uploading to YouTube."
+            else:
+                result["message"] += f" YouTube: {result['youtube'].get('message')}"
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -1066,6 +1108,235 @@ PROCESS_MARKERS = (
     "chatterbox_worker.py",
     "comfyui",
 )
+
+
+def _youtube_module():
+    from src import youtube_upload
+
+    return youtube_upload
+
+
+def _publish_package(video_id: str) -> dict:
+    path = config.OUTPUT_DIR / "publish" / str(video_id) / "publish.json"
+    if not path.is_file():
+        return {}
+    data = _read_json(path)
+    return data if isinstance(data, dict) else {}
+
+
+def _youtube_status(video_id: str = "") -> dict:
+    """Connection state plus this film's upload progress, if any."""
+    try:
+        info = _youtube_module().status()
+    except Exception as exc:  # noqa: BLE001
+        info = {
+            "configured": False,
+            "authorized": False,
+            "channel": "",
+            "privacy": config.YOUTUBE_PRIVACY,
+            "auth_state": "error",
+            "auth_message": str(exc),
+        }
+    info["auto_upload"] = config.YOUTUBE_AUTO_UPLOAD
+    job = None
+    if video_id:
+        with YOUTUBE_LOCK:
+            job = dict(YOUTUBE_JOBS.get(video_id) or {}) or None
+        if job is None:
+            package = _publish_package(video_id)
+            uploaded = package.get("youtube") or {}
+            if uploaded.get("video_id"):
+                job = {
+                    "state": "done",
+                    "percent": 100.0,
+                    "message": "Uploaded",
+                    "video_id": uploaded.get("video_id"),
+                    "url": uploaded.get("url"),
+                    "privacy": uploaded.get("privacy"),
+                    "channel": uploaded.get("channel"),
+                    "finished_at": package.get("uploaded_at"),
+                }
+    info["job"] = job
+    return info
+
+
+def _record_youtube(slug: str, payload: dict) -> None:
+    """Remember the watch URL on the archive row and in the package."""
+    with VIDEO_LOCK:
+        rows = _videos()
+        for row in rows:
+            if str(row.get("id")) == slug:
+                row["youtube_id"] = payload.get("video_id")
+                row["youtube_url"] = payload.get("url")
+                row["youtube_privacy"] = payload.get("privacy")
+                break
+        _write_videos(rows)
+    folder = config.OUTPUT_DIR / "publish" / slug
+    path = folder / "publish.json"
+    if path.is_file():
+        data = _read_json(path)
+        if isinstance(data, dict):
+            data["youtube"] = payload
+            data["uploaded_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+            path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def _start_youtube_upload(record: dict, package: dict, privacy: str) -> dict:
+    """Kick off one background upload for a finalised package."""
+    module = _youtube_module()
+    slug = str(record.get("id"))
+    video = BASE_DIR / str(package.get("output") or record.get("output") or "")
+    thumb = package.get("thumbnail") or ""
+    thumb_path = BASE_DIR / thumb if thumb else None
+    if not video.is_file():
+        return {"ok": False, "message": "The film file is missing."}
+    if not module.authorized():
+        return {
+            "ok": False,
+            "message": "YouTube is not connected. Press Connect and approve access first.",
+        }
+    with YOUTUBE_LOCK:
+        current = YOUTUBE_JOBS.get(slug)
+        if current and current.get("state") == "uploading":
+            return {"ok": True, "message": "This film is already uploading.", "job": current}
+        job = {
+            "state": "uploading",
+            "percent": 0.0,
+            "message": "Preparing upload…",
+            "video_id": "",
+            "url": "",
+            "privacy": privacy,
+            "channel": "",
+            "started_at": time.time(),
+        }
+        YOUTUBE_JOBS[slug] = job
+
+    def notify(message: str) -> None:
+        with YOUTUBE_LOCK:
+            job["message"] = message
+        JOB.log_line(f"YouTube: {message}", "INFO")
+
+    def progress(frac: float) -> None:
+        with YOUTUBE_LOCK:
+            job["percent"] = round(min(100.0, max(0.0, frac * 100.0)), 1)
+            if job["state"] == "uploading":
+                job["message"] = f"Uploading… {job['percent']:.0f}%"
+
+    def worker() -> None:
+        try:
+            result = module.upload(
+                video,
+                title=str(package.get("title") or record.get("title") or "Hindi Kahani"),
+                description=str(package.get("description") or ""),
+                tags=list(package.get("tags") or []),
+                thumbnail=thumb_path,
+                privacy=privacy,
+                language=str(record.get("language") or "hi"),
+                progress=progress,
+                notify=notify,
+            )
+        except Exception as exc:  # noqa: BLE001
+            with YOUTUBE_LOCK:
+                job.update(state="error", message=str(exc), finished_at=time.time())
+            JOB.log_line(f"YouTube upload failed: {exc}", "ERROR")
+            return
+        payload = result.as_dict()
+        with YOUTUBE_LOCK:
+            job.update(
+                state="done",
+                percent=100.0,
+                message=f"Live: {result.url}",
+                finished_at=time.time(),
+                **payload,
+            )
+        try:
+            _record_youtube(slug, payload)
+        except Exception as exc:  # noqa: BLE001
+            JOB.log_line(f"Could not store the YouTube link: {exc}", "WARNING")
+        JOB.log_line(f"YouTube: uploaded {result.url} ({privacy})", "INFO")
+
+    threading.Thread(target=worker, daemon=True).start()
+    return {"ok": True, "message": "Upload started.", "job": job}
+
+
+def _upload_video_to_youtube(payload: dict) -> dict:
+    """Upload a film using its saved package (or a supplied one)."""
+    record = _find_video(str(payload.get("video") or ""))
+    if record is None:
+        return {"ok": False, "message": "Unknown video."}
+    slug = str(record.get("id"))
+    package = _publish_package(slug)
+    title = str(payload.get("title") or package.get("title") or "").strip()
+    description = str(payload.get("description") or package.get("description") or "").strip()
+    if not title or not description:
+        return {
+            "ok": False,
+            "message": "Finalize the title and description first, then upload.",
+        }
+    merged = {
+        "output": package.get("output") or record.get("output"),
+        "title": title,
+        "description": description,
+        "tags": payload.get("tags") or package.get("tags") or [],
+        "thumbnail": payload.get("thumb") or package.get("thumbnail") or record.get("thumbnail"),
+    }
+    privacy = str(payload.get("privacy") or config.YOUTUBE_PRIVACY).lower()
+    if privacy not in {"public", "unlisted", "private"}:
+        privacy = config.YOUTUBE_PRIVACY
+    return _start_youtube_upload(record, merged, privacy)
+
+
+def _auto_publish_video(slug: str, privacy: str) -> None:
+    """Render finished: package the film and upload it without a click."""
+    from src import publish_ideas
+
+    try:
+        record = _find_video(slug)
+        if record is None:
+            JOB.log_line("Auto-publish skipped: video is not in the archive.", "WARNING")
+            return
+        if not _youtube_module().authorized():
+            JOB.log_line("Auto-publish skipped: YouTube is not connected.", "WARNING")
+            return
+        context, _base = _publish_context(record)
+        language = context.get("language") or "hi"
+        folder = config.OUTPUT_DIR / "publish" / slug
+        frames = publish_ideas.hook_frames(
+            BASE_DIR / str(record.get("output") or ""), folder
+        )
+        result = publish_ideas.suggest(context, count=5)
+        sets = publish_ideas.score_sets(result["sets"], language)
+        if not sets:
+            JOB.log_line("Auto-publish skipped: no title suggestions.", "WARNING")
+            return
+        pick = publish_ideas.auto_pick(sets, language, frames)
+        title_set = sets[int(pick.get("title_index") or 0)]
+        desc_set = sets[int(pick.get("description_index") or 0)]
+        frame = frames[int(pick.get("thumbnail_index") or 0)] if frames else None
+        package = _publish_finalize(
+            {
+                "video": slug,
+                "title": title_set.get("title"),
+                "description": desc_set.get("description"),
+                "tags": desc_set.get("tags") or title_set.get("tags") or [],
+                "thumb": (frame or {}).get("thumb") or record.get("thumbnail"),
+                "thumb_time": (frame or {}).get("time"),
+                "thumbnail_is_frame0": bool((frame or {}).get("exact")),
+                "source": result.get("source"),
+            }
+        )
+        if not package.get("ok"):
+            JOB.log_line(
+                f"Auto-publish could not save the package: {package.get('message')}",
+                "WARNING",
+            )
+            return
+        JOB.log_line(f"Auto-publish picked: {title_set.get('title')}", "INFO")
+        start = _start_youtube_upload(record, package.get("package") or {}, privacy)
+        if not start.get("ok"):
+            JOB.log_line(f"Auto-publish upload failed: {start.get('message')}", "ERROR")
+    except Exception as exc:  # noqa: BLE001
+        JOB.log_line(f"Auto-publish failed: {exc}", "ERROR")
 
 
 def _list_processes() -> list[dict]:
@@ -1406,6 +1677,7 @@ def _meta() -> dict:
             "transition": config.TRANSITION_SECONDS,
         },
         "encoders": ["auto", "h264_nvenc", "h264_amf", "h264_qsv", "libx264"],
+        "youtube": _youtube_status(),
     }
 
 
@@ -1709,6 +1981,11 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/videos":
             self._json({"ok": True, "videos": _video_summaries()})
             return
+        if path == "/api/youtube/status":
+            query = parse_qs(parsed.query)
+            video = (query.get("video") or [""])[0]
+            self._json({"ok": True, **_youtube_status(video)})
+            return
         if path == "/publish":
             if not PUBLISH_TEMPLATE.exists():
                 self.send_error(500, "publish.html missing")
@@ -1785,6 +2062,20 @@ class Handler(BaseHTTPRequestHandler):
                 result = _publish_finalize(self._body())
             except Exception as exc:  # noqa: BLE001
                 result = {"ok": False, "message": f"Could not finalize: {exc}"}
+            self._json(result, 200 if result.get("ok") else 409)
+            return
+        if path == "/api/youtube/auth":
+            try:
+                result = _youtube_module().authorize_async()
+            except Exception as exc:  # noqa: BLE001
+                result = {"ok": False, "message": str(exc)}
+            self._json(result, 200 if result.get("ok") else 409)
+            return
+        if path == "/api/youtube/upload":
+            try:
+                result = _upload_video_to_youtube(self._body())
+            except Exception as exc:  # noqa: BLE001
+                result = {"ok": False, "message": f"Upload failed: {exc}"}
             self._json(result, 200 if result.get("ok") else 409)
             return
         if path == "/api/ideas":

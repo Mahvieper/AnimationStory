@@ -27,6 +27,7 @@ assets/audio/ambience/
 .env.*
 *.key
 *.pem
+secrets/
 
 # OS noise
 Thumbs.db

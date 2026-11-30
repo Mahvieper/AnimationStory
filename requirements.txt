@@ -17,3 +17,7 @@ freetype-py>=2.4
 # Local TTS: Kokoro 82M ONNX (reuses F:\AI\kokoro\kokoro-v1.0.onnx)
 kokoro-onnx==0.6.1
 onnxruntime>=1.18
+
+# Optional: publish to YouTube (Google API client + OAuth consent flow)
+google-api-python-client>=2.100
+google-auth-oauthlib>=1.0

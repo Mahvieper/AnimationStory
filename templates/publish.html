@@ -75,6 +75,24 @@
   .card-h .hint{font-size:11.5px;color:var(--muted)}
   .card-b{padding:14px 17px 17px}
 
+  /* ---- youtube ---- */
+  .ytline{display:flex;align-items:center;gap:11px}
+  .ytled{width:9px;height:9px;border-radius:50%;background:#64748b;flex:none;transition:.2s}
+  .card.on .ytled{background:#67c48a;box-shadow:0 0 0 3px rgba(103,196,138,.16)}
+  .yttext{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+  .yttext b{font-size:13.5px;font-weight:650}
+  .yttext span{font-size:11.5px;color:var(--muted);line-height:1.35}
+  .ytopts{display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin-top:12px}
+  .ytcheck{display:flex;align-items:center;gap:8px;font-size:12.5px;color:#c8d5ea;cursor:pointer;user-select:none}
+  .ytcheck input{width:15px;height:15px;accent-color:#e8a33d;cursor:pointer}
+  .ytsel{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--muted)}
+  .ytsel select{background:#0a1220;border:1px solid var(--line-2);color:var(--text);border-radius:8px;padding:6px 9px;font:inherit;font-size:12.5px}
+  .ytjob{display:none;margin-top:11px;font-size:12px;color:#b7c6de;line-height:1.45}
+  .ytjob.show{display:block}
+  .ytjob .track{height:6px;border-radius:999px;background:#0a1220;border:1px solid #23324a;overflow:hidden;margin:7px 0 6px}
+  .ytjob .track i{display:block;height:100%;background:linear-gradient(90deg,#4fb3a9,#67c48a);width:0;transition:.3s}
+  .ytjob a{color:#8fe0d6;font-weight:650}
+
   .vidbar{display:grid;grid-template-columns:230px minmax(0,1fr);gap:15px;align-items:center}
   @media (max-width:640px){.vidbar{grid-template-columns:1fr}}
   .vidbar video{width:100%;border-radius:11px;background:#000;border:1px solid var(--line);aspect-ratio:16/9;object-fit:contain}
@@ -205,6 +223,27 @@
       </section>
 
       <div id="noteBar"></div>
+      <section class="card" id="ytCard">
+        <div class="card-h"><h3>YouTube</h3><span class="hint" id="ytHint">checking…</span></div>
+        <div class="card-b">
+          <div class="ytline">
+            <span class="ytled"></span>
+            <div class="yttext"><b id="ytName">Not connected</b><span id="ytMsg">—</span></div>
+            <button type="button" class="btn dark" id="ytConnect">Connect</button>
+          </div>
+          <div class="ytopts">
+            <label class="ytcheck"><input type="checkbox" id="uploadAfter" checked> Upload after finalize</label>
+            <label class="ytsel">Privacy
+              <select id="ytPrivacy">
+                <option value="public">Public</option>
+                <option value="unlisted">Unlisted</option>
+                <option value="private">Private</option>
+              </select>
+            </label>
+          </div>
+          <div class="ytjob" id="ytJob"></div>
+        </div>
+      </section>
       <section class="card">
         <div class="card-h"><h3>Thumbnail · opening frames</h3><span class="hint" id="frameHint">frame 0 = exact hover match</span></div>
         <div class="card-b"><div class="frames" id="frames"></div></div>
@@ -280,6 +319,8 @@
     busy: false,
     source: "",
     finalized: null,
+    youtube: null,
+    uploadTimer: null,
   };
 
   function toast(msg, bad = false) {
@@ -518,13 +559,118 @@
     }
   }
 
+  /* --------------------------------------------------------------- youtube */
+  function renderUploadJob(job) {
+    const box = $("#ytJob");
+    if (!job) {
+      box.classList.remove("show");
+      box.innerHTML = "";
+      return;
+    }
+    box.classList.add("show");
+    if (job.state === "uploading") {
+      const pct = Number(job.percent || 0);
+      box.innerHTML = `<b>Uploading to YouTube… ${pct.toFixed(0)}%</b>
+        <div class="track"><i style="width:${Math.max(2, pct)}%"></i></div>
+        <span>${esc(job.message || "")}</span>`;
+    } else if (job.state === "done") {
+      box.innerHTML = `<b>Live on YouTube ✓</b>
+        <div style="margin-top:4px"><a href="${esc(job.url)}" target="_blank" rel="noopener">${esc(job.url)}</a>
+        <span style="color:var(--muted)"> · ${esc(job.privacy || "")}</span></div>`;
+    } else if (job.state === "error") {
+      box.innerHTML = `<b style="color:#f1a49c">Upload failed</b><div>${esc(job.message || "")}</div>`;
+    }
+  }
+
+  function renderYouTube(yt) {
+    if (!yt) return;
+    state.youtube = yt;
+    const card = $("#ytCard");
+    card.classList.toggle("on", !!yt.authorized);
+    const btn = $("#ytConnect");
+    btn.style.display = yt.authorized ? "none" : "";
+    btn.textContent = yt.configured ? "Connect" : "Setup needed";
+    $("#ytName").textContent = yt.authorized
+      ? `Connected · ${yt.channel || "your channel"}`
+      : yt.configured
+        ? "YouTube not connected"
+        : "OAuth client missing";
+    $("#ytMsg").textContent = yt.authorized
+      ? "Uploads go straight from this machine to your channel."
+      : (yt.auth_message || (yt.configured
+          ? "Press Connect and approve access once."
+          : "Save secrets/youtube_client_secret.json, then press Connect."));
+    const upload = $("#uploadAfter");
+    const saved = localStorage.getItem("csp.uploadAfter");
+    upload.checked = yt.authorized && (saved === null ? true : saved === "1");
+    upload.disabled = !yt.authorized;
+    const privacy = $("#ytPrivacy");
+    privacy.value = localStorage.getItem("csp.ytPrivacy") || yt.privacy || "public";
+    privacy.disabled = !yt.authorized;
+    $("#ytHint").textContent = yt.authorized ? "ready" : "not connected";
+    $("#finalBtn").textContent = upload.checked
+      ? "✓ Finalize & upload to YouTube"
+      : "✓ Finalize publishing";
+    renderUploadJob(yt.job);
+  }
+
+  async function refreshYouTube(videoId = state.id) {
+    try {
+      const res = await fetch(`/api/youtube/status?video=${encodeURIComponent(videoId)}`, {
+        cache: "no-store",
+      });
+      const data = await res.json();
+      renderYouTube(data);
+      return data;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function startUploadPolling() {
+    if (state.uploadTimer) return;
+    state.uploadTimer = setInterval(async () => {
+      const data = await refreshYouTube();
+      const job = data && data.job;
+      if (!job || job.state === "done" || job.state === "error") {
+        clearInterval(state.uploadTimer);
+        state.uploadTimer = null;
+        if (job && job.state === "done") {
+          setStatus(`Uploaded to YouTube: ${job.url}`, "ok");
+          toast("Uploaded to YouTube.");
+        } else if (job && job.state === "error") {
+          setStatus(`YouTube: ${job.message}`, "bad");
+        }
+      }
+    }, 2000);
+  }
+
+  async function connectYouTube() {
+    const res = await fetch("/api/youtube/auth", { method: "POST" });
+    const data = await res.json();
+    toast(data.message || (data.ok ? "Check your browser." : "Could not connect."), !data.ok);
+    if (!data.ok) return;
+    let tries = 0;
+    const timer = setInterval(async () => {
+      tries += 1;
+      const yt = await refreshYouTube();
+      if (yt && yt.authorized) {
+        clearInterval(timer);
+        toast(`YouTube connected: ${yt.channel || "channel"}`);
+      } else if (tries > 80 || (yt && yt.auth_state === "error")) {
+        clearInterval(timer);
+      }
+    }, 3000);
+  }
+
   async function finalize() {
     if (!allPicked()) return;
     const titleSet = state.sets[state.selection.title];
     const descSet = state.sets[state.selection.description];
     const frame = state.frames[state.selection.thumbnail];
+    const wantsUpload = $("#uploadAfter").checked && !!(state.youtube && state.youtube.authorized);
     setBusy(true);
-    setStatus("Saving the publish package…");
+    setStatus(wantsUpload ? "Saving the package and uploading…" : "Saving the publish package…");
     try {
       const res = await fetch("/api/publish/finalize", {
         method: "POST",
@@ -538,31 +684,73 @@
           thumb_time: frame ? frame.time : null,
           thumbnail_is_frame0: !!(frame && frame.exact),
           source: state.source,
+          upload: wantsUpload,
+          privacy: $("#ytPrivacy").value,
         }),
       });
       const data = await res.json();
       if (!data.ok) throw new Error(data.message || "Could not finalize.");
       state.finalized = data;
-      setStatus("Publish package saved.", "ok");
+      const upload = data.youtube || null;
+      const uploading = !!(upload && upload.ok);
+      if (uploading) {
+        setStatus("Package saved; uploading to YouTube…", "ok");
+      } else {
+        setStatus("Publish package saved.", "ok");
+      }
       const link = data.thumbnail_url
         ? `<a class="ghost tiny" href="${esc(data.thumbnail_url)}" download="thumbnail.jpg">Download thumbnail</a>`
         : "";
+      const ytNote = uploading
+        ? `<div class="note" style="font-size:12px;color:#9fe0c4">Uploading to YouTube now — the link appears below when it finishes.</div>`
+        : upload && !upload.ok
+          ? `<div class="note" style="font-size:12px;color:#f1a49c">YouTube: ${esc(upload.message || "upload did not start")}</div>`
+          : `<div class="note" style="font-size:12px;color:#b9d8c6">Package saved locally. Press Upload to YouTube when you are ready.</div>`;
       $("#successBox").innerHTML = `<div class="success">
         <b>Package saved ✓</b>
-        <div class="note" style="font-size:12px;color:#b9d8c6">Upload the video to YouTube with this metadata, or copy the fields above.</div>
+        ${ytNote}
         <code>${esc(data.folder || "")}</code>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           ${link}
           <button type="button" class="ghost tiny" id="openFolder">Copy folder path</button>
+          <button type="button" class="ghost tiny" id="uploadNow">▶ Upload to YouTube</button>
         </div>
       </div>`;
       $("#openFolder").addEventListener("click", () => copy(data.folder || ""));
-      toast("Publish package saved.");
+      $("#uploadNow").addEventListener("click", uploadNow);
+      if (uploading) {
+        renderUploadJob(upload.job);
+        startUploadPolling();
+      }
+      toast(uploading ? "Saved; uploading to YouTube." : "Publish package saved.");
     } catch (err) {
       setStatus(String(err.message || err), "bad");
       toast(String(err.message || err), true);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function uploadNow() {
+    if (!(state.youtube && state.youtube.authorized)) {
+      toast("Connect YouTube first.", true);
+      return;
+    }
+    setStatus("Starting the YouTube upload…");
+    try {
+      const res = await fetch("/api/youtube/upload", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ video: state.id, privacy: $("#ytPrivacy").value }),
+      });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.message || "Upload did not start.");
+      renderUploadJob(data.job);
+      startUploadPolling();
+      setStatus("Uploading to YouTube…", "ok");
+    } catch (err) {
+      setStatus(String(err.message || err), "bad");
+      toast(String(err.message || err), true);
     }
   }
 
@@ -605,6 +793,16 @@
     $("#moreBtn").addEventListener("click", () => suggestMore(5, true));
     $("#reloadBtn").addEventListener("click", () => suggestMore(5, false));
     $("#finalBtn").addEventListener("click", finalize);
+    $("#ytConnect").addEventListener("click", connectYouTube);
+    $("#ytPrivacy").addEventListener("change", () => {
+      localStorage.setItem("csp.ytPrivacy", $("#ytPrivacy").value);
+    });
+    $("#uploadAfter").addEventListener("change", () => {
+      localStorage.setItem("csp.uploadAfter", $("#uploadAfter").checked ? "1" : "0");
+      $("#finalBtn").textContent = $("#uploadAfter").checked
+        ? "✓ Finalize & upload to YouTube"
+        : "✓ Finalize publishing";
+    });
     $("#copyTitle").addEventListener("click", () => {
       const set = state.sets[state.selection.title];
       if (set) copy(set.title);
@@ -630,6 +828,7 @@
       return;
     }
     if (!renderFilm()) return;
+    refreshYouTube();
     await suggestMore(5, false);
   })();
 })();

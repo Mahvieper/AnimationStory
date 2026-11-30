@@ -197,6 +197,31 @@ if STORY_PROVIDER not in {"auto", "gemini", "ollama"}:
     STORY_PROVIDER = "auto"
 
 # ---------------------------------------------------------------------------
+# YouTube upload (optional)
+# ---------------------------------------------------------------------------
+# Two files live outside git: the OAuth client the user creates once in Google
+# Cloud Console, and the refresh token written by scripts/youtube_auth.py (or
+# the dashboard's Connect button).
+SECRETS_DIR = BASE_DIR / "secrets"
+YOUTUBE_CLIENT_SECRET = Path(
+    os.environ.get("CSP_YOUTUBE_CLIENT_SECRET", str(SECRETS_DIR / "youtube_client_secret.json"))
+)
+YOUTUBE_TOKEN = Path(
+    os.environ.get("CSP_YOUTUBE_TOKEN", str(SECRETS_DIR / "youtube_token.json"))
+)
+YOUTUBE_PRIVACY = (os.environ.get("CSP_YOUTUBE_PRIVACY", "public") or "public").strip().lower()
+if YOUTUBE_PRIVACY not in {"public", "unlisted", "private"}:
+    YOUTUBE_PRIVACY = "public"
+YOUTUBE_CATEGORY = (os.environ.get("CSP_YOUTUBE_CATEGORY", "24") or "24").strip()
+# Opt-in: upload straight after a render without visiting the publish page.
+# The normal path is Finalize → upload, so this defaults to off.
+YOUTUBE_AUTO_UPLOAD = os.environ.get("CSP_YOUTUBE_AUTO_UPLOAD", "0").strip().lower() not in {
+    "0",
+    "false",
+    "no",
+}
+
+# ---------------------------------------------------------------------------
 # Local TTS (Kokoro ONNX)
 # ---------------------------------------------------------------------------
 def _first_existing(paths: list[Path]) -> Path | None:

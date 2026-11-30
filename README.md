@@ -159,7 +159,43 @@ and description can each be taken from a different set; **Auto pick** compares
 every field and selects the strongest combination; **Finalize publishing**
 writes `output/publish/<id>/publish.json`, `title.txt`, `description.txt` and
 `thumbnail.jpg`. Text comes from Gemini when configured and falls back to
-house-style templates offline; nothing is uploaded automatically.
+house-style templates offline.
+
+### Publishing to YouTube
+
+Once a channel is connected, **Finalize** can also upload the master straight
+from this machine: resumable upload, the film's frame-0 thumbnail, Hindi as the
+default language, category *Entertainment*, and the privacy you pick (Public by
+default). Tick **Upload after finalize** on the publish page to chain it, or
+press **▶ Upload to YouTube** on the saved package later. On the main dashboard,
+**Auto-publish after render** skips the review step entirely: when a render
+finishes, the pipeline generates five packages, auto-picks the best
+title/description/frame, saves the package and uploads it. It is off by default
+and unavailable until YouTube is connected.
+
+One-time setup (nothing is committed to git):
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), create a
+   project and enable **YouTube Data API v3**.
+2. Configure the OAuth consent screen (External, add yourself as a test user).
+   While the app is in *Testing*, refresh tokens expire after 7 days — publish
+   the app to stop that.
+3. Credentials → **Create credentials → OAuth client ID → Desktop app**, then
+   download the JSON to `secrets/youtube_client_secret.json`.
+4. Press **Connect** in the dashboard or publish page and approve in the browser
+   that opens. The refresh token lands in `secrets/youtube_token.json`.
+   From a terminal the same flow is `python scripts/youtube_auth.py`
+   (`--check` only reports status).
+
+Environment overrides: `CSP_YOUTUBE_CLIENT_SECRET`, `CSP_YOUTUBE_TOKEN`,
+`CSP_YOUTUBE_PRIVACY` (public/unlisted/private), `CSP_YOUTUBE_CATEGORY`, and
+`CSP_YOUTUBE_AUTO_UPLOAD=0` to disable the auto-publish default. The CLI can
+upload a single render with `python main.py ... --youtube
+[--youtube-privacy unlisted]`.
+
+YouTube caps uploads at roughly six videos per day per project (quota 1600
+units each); the dashboard reports that as a plain message instead of a stack
+trace.
 
 ### The hover hook
 

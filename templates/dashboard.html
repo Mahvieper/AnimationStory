@@ -145,6 +145,20 @@
   .toggles{display:grid;grid-template-columns:1fr 1fr;gap:12px 18px}
   @media (max-width:620px){.toggles{grid-template-columns:1fr}}
 
+  /* ---- youtube ---- */
+  .ytbox{border:1px solid var(--line);border-radius:13px;background:#0e1826;padding:13px 14px;display:flex;flex-direction:column;gap:11px;margin-top:12px}
+  .ytbox .yth{display:flex;align-items:center;gap:10px}
+  .ytbox .ytdot{width:9px;height:9px;border-radius:50%;background:#6b7c96;flex:none}
+  .ytbox.on .ytdot{background:#67c48a;box-shadow:0 0 0 3px rgba(103,196,138,.16)}
+  .ytbox .ytt{display:flex;flex-direction:column;min-width:0;flex:1}
+  .ytbox .ytt b{font-size:13px}
+  .ytbox .ytt span{font-size:11.5px;color:var(--muted);line-height:1.3}
+  .ytbox .ytrow{display:flex;gap:16px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
+  .ytbox .mini{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--muted)}
+  .ytbox select{background:#0a1220;border:1px solid var(--line-2);color:var(--text);border-radius:8px;padding:6px 9px;font:inherit;font-size:12.5px}
+  .ytbox .ytnote{font-size:11.5px;color:#9db0cc;line-height:1.4;display:none}
+  .ytbox .ytnote.show{display:block}
+
   /* ---- cast ---- */
   .castwrap{display:flex;flex-direction:column;gap:10px}
   .castcard,.narratorcard{
@@ -302,6 +316,8 @@
   .vidcard .vidtitle .badge{font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;
     color:#8fe0d6;background:rgba(79,179,169,.13);border:1px solid rgba(79,179,169,.35);border-radius:999px;padding:2px 7px}
   .vidcard .vidtitle .badge.pub{color:#ffe1ad;background:rgba(232,163,61,.13);border-color:rgba(232,163,61,.4)}
+  .vidcard .vidtitle .badge.yt{color:#ffd2d2;background:rgba(255,84,84,.14);border-color:rgba(255,84,84,.42);text-decoration:none}
+  .vidcard .vidtitle .badge.yt:hover{background:rgba(255,84,84,.24);color:#fff}
   .vidcard .vidmeta{font-size:11.5px;color:var(--muted);font-family:ui-monospace,Consolas,monospace}
   .vidcard .vidactions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   .vidcard .vidactions .spacer{flex:1}
@@ -761,6 +777,29 @@
       </div>
     </div>
 
+    <div class="ytbox" id="ytBox">
+      <div class="yth">
+        <span class="ytdot" id="ytDot"></span>
+        <div class="ytt"><b>YouTube</b><span id="ytState">Checking connection…</span></div>
+        <button type="button" class="btn tiny" id="ytConnect">Connect</button>
+      </div>
+      <div class="ytrow">
+        <label class="toggle">
+          <input type="checkbox" id="autoPublish">
+          <span class="sw"></span>
+          <span class="txt"><b>Auto-publish after render</b><span>Best title, description and frame are picked, then uploaded</span></span>
+        </label>
+        <label class="mini">Privacy
+          <select id="ytPrivacy">
+            <option value="public">Public</option>
+            <option value="unlisted">Unlisted</option>
+            <option value="private">Private</option>
+          </select>
+        </label>
+      </div>
+      <div class="ytnote" id="ytNote"></div>
+    </div>
+
     <div class="actions">
       <button type="button" class="btn primary big" id="startBtn">▶ Make the video</button>
       <button type="button" class="btn danger" id="stopBtn" disabled>■ Stop</button>
@@ -900,6 +939,74 @@
     state.timers.toast = setTimeout(() => el.classList.remove("show"), 3600);
   }
 
+  /* --------------------------------------------------------------- youtube */
+  function renderYouTube(yt) {
+    if (!yt) return;
+    const box = $("#ytBox");
+    if (!box) return;
+    box.classList.toggle("on", !!yt.authorized);
+    const btn = $("#ytConnect");
+    btn.style.display = yt.authorized ? "none" : "";
+    btn.textContent = yt.configured ? "Connect" : "Setup needed";
+    let text;
+    if (yt.authorized) {
+      text = `Connected · ${yt.channel || "your channel"}`;
+    } else if (yt.auth_state === "waiting") {
+      text = "Waiting for Google consent in the browser…";
+    } else if (yt.configured) {
+      text = yt.auth_message || "Not connected";
+    } else {
+      text = "Save secrets/youtube_client_secret.json, then press Connect";
+    }
+    $("#ytState").textContent = text;
+    const note = $("#ytNote");
+    if (yt.auth_message && yt.auth_state === "error") {
+      note.textContent = yt.auth_message;
+      note.classList.add("show");
+    } else {
+      note.classList.remove("show");
+    }
+    const select = $("#ytPrivacy");
+    if (!select.dataset.touched) {
+      select.value = localStorage.getItem("csp.ytPrivacy") || yt.privacy || "public";
+    }
+    const auto = $("#autoPublish");
+    const saved = localStorage.getItem("csp.autoPublish");
+    auto.checked = yt.authorized && saved === "1";
+    auto.disabled = !yt.authorized;
+    state.youtube = yt;
+  }
+
+  async function refreshYouTube() {
+    try {
+      const res = await fetch("/api/youtube/status", { cache: "no-store" });
+      const data = await res.json();
+      renderYouTube(data);
+      return data;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  async function connectYouTube() {
+    const res = await fetch("/api/youtube/auth", { method: "POST" });
+    const data = await res.json();
+    toast(data.message || (data.ok ? "Check your browser." : "Could not connect."), !data.ok);
+    if (!data.ok) return;
+    $("#ytState").textContent = "Waiting for Google consent in the browser…";
+    let tries = 0;
+    const timer = setInterval(async () => {
+      tries += 1;
+      const status = await refreshYouTube();
+      if (status && status.authorized) {
+        clearInterval(timer);
+        toast(`YouTube connected: ${status.channel || "channel"}`);
+      } else if (tries > 80 || (status && status.auth_state === "error")) {
+        clearInterval(timer);
+      }
+    }, 3000);
+  }
+
   /* ------------------------------------------------------------------ meta */
   async function loadMeta(opts = {}) {
     const restore = opts.restore !== false;
@@ -913,6 +1020,7 @@
       return;
     }
     state.meta = meta;
+    renderYouTube(meta.youtube);
     const prevEncoder = $("#encoder").value;
     const prevModel = $("#model").value;
 
@@ -1885,6 +1993,8 @@
       encoder: $("#encoder").value,
       model: $("#model").value,
       output_name: $("#outname").value.trim() || "dashboard_story",
+      auto_publish: $("#autoPublish").checked && !$("#preview").checked,
+      youtube_privacy: $("#ytPrivacy").value,
     };
   }
 
@@ -2082,7 +2192,7 @@
       const data = await res.json();
       const videos = data.videos || [];
       const key = videos.map((v) =>
-        `${v.id}:${v.bytes}:${v.mtime}:${v.published}`).join("|");
+        `${v.id}:${v.bytes}:${v.mtime}:${v.published}:${v.youtube_url || ""}`).join("|");
       if (!force && key === state.videosKey) return;
       state.videosKey = key;
       state.videos = videos;
@@ -2109,6 +2219,7 @@
         <div class="vidinfo">
           <div class="vidtitle">${esc(v.title)}
             ${v.published ? '<span class="badge pub">packaged</span>' : ""}
+            ${v.youtube_url ? `<a class="badge yt" href="${esc(v.youtube_url)}" target="_blank" rel="noopener" title="Open on YouTube">▶ YouTube</a>` : ""}
           </div>
           <div class="vidmeta">${fmtTime(v.duration)} · ${fmtBytes(v.bytes)} · ${v.scenes ? `${v.scenes} scene${v.scenes === 1 ? "" : "s"}` : "? scenes"}${when ? " · " + esc(when) : ""}</div>
           <div class="vidactions">
@@ -2194,6 +2305,13 @@
       toast("Cleared. Auto-cast will pick the cast from the story again.");
     });
     $("#startBtn").addEventListener("click", startJob);
+    $("#ytConnect").addEventListener("click", connectYouTube);
+    $("#ytPrivacy").addEventListener("change", () => {
+      localStorage.setItem("csp.ytPrivacy", $("#ytPrivacy").value);
+    });
+    $("#autoPublish").addEventListener("change", () => {
+      localStorage.setItem("csp.autoPublish", $("#autoPublish").checked ? "1" : "0");
+    });
     $("#stopBtn").addEventListener("click", stopJob);
     $("#killBtn").addEventListener("click", killAll);
     $("#cleanBtn").addEventListener("click", cleanGenerated);

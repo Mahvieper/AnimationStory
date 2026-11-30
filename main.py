@@ -101,6 +101,47 @@ def _save_first_frame(video: Path, out_path: Path) -> bool:
     return result.returncode == 0 and out_path.is_file()
 
 
+def _upload_to_youtube(
+    video: Path,
+    thumbnail: Path | None,
+    storyboard,
+    manifest: dict,
+    *,
+    privacy: str | None = None,
+) -> None:
+    """CLI path: pick the best packaging text, then upload once."""
+    from src import publish_ideas, youtube_upload
+
+    logger = get_logger()
+    if not youtube_upload.authorized():
+        logger.warning(
+            "YouTube is not connected. Run: python scripts/youtube_auth.py"
+        )
+        return
+    language = str(getattr(storyboard, "language", "hi") or "hi")
+    context = publish_ideas.context_from(manifest, storyboard.model_dump())
+    result = publish_ideas.suggest(context, count=5)
+    sets = publish_ideas.score_sets(result["sets"], language)
+    if not sets:
+        logger.warning("YouTube upload skipped: no packaging text was produced.")
+        return
+    pick = publish_ideas.auto_pick(sets, language)
+    title_set = sets[int(pick.get("title_index") or 0)]
+    desc_set = sets[int(pick.get("description_index") or 0)]
+    logger.info("YouTube title: %s", title_set.get("title"))
+    outcome = youtube_upload.upload(
+        video,
+        title=str(title_set.get("title") or getattr(storyboard, "title", "")),
+        description=str(desc_set.get("description") or ""),
+        tags=list(desc_set.get("tags") or []),
+        thumbnail=thumbnail,
+        privacy=privacy,
+        language=language,
+        notify=lambda message: logger.info("YouTube: %s", message),
+    )
+    logger.info("YouTube: %s (%s)", outcome.url, outcome.privacy)
+
+
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Build a fully local 2D cartoon story video.",
@@ -145,6 +186,16 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--no-hook",
         action="store_true",
         help="Skip the cold-open hook shot (thumbnail then comes from scene 1)",
+    )
+    parser.add_argument(
+        "--youtube",
+        action="store_true",
+        help="Upload the finished film to the connected YouTube channel",
+    )
+    parser.add_argument(
+        "--youtube-privacy",
+        choices=["public", "unlisted", "private"],
+        help="Override the default YouTube privacy for this upload",
     )
     parser.add_argument("--no-assets", action="store_true", help="Do not auto-generate art")
     parser.add_argument(
@@ -475,6 +526,18 @@ def run(args: argparse.Namespace) -> int:
         "timeline": str(workdir / "timeline.json"),
     }
     save_json(output_path.with_suffix(".manifest.json"), manifest)
+
+    if args.youtube:
+        try:
+            _upload_to_youtube(
+                output_path,
+                thumbnail,
+                storyboard,
+                manifest,
+                privacy=args.youtube_privacy,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("YouTube upload skipped: %s", exc)
 
     logger.info("-" * 62)
     logger.info("DONE in %s", format_seconds(elapsed))
