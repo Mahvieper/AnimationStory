@@ -34,6 +34,7 @@ sys.path.insert(0, str(BASE_DIR))
 from src import config  # noqa: E402
 
 TEMPLATE = BASE_DIR / "templates" / "dashboard.html"
+PUBLISH_TEMPLATE = BASE_DIR / "templates" / "publish.html"
 
 LOG_RE = re.compile(
     r"^(?:(?P<time>\d{2}:\d{2}:\d{2}) \| )?(?P<level>DEBUG|INFO|WARNING|WARN|ERROR|CRITICAL)"
@@ -130,6 +131,7 @@ class Job:
         self.preview_only = False
         self.output_path: Path | None = None
         self.workdir: Path | None = None
+        self.voice_file: Path | None = None
         self.config_used: dict = {}
         self._stop_requested = False
         self._lines: deque[tuple[int, str, str]] = deque(maxlen=1500)
@@ -449,6 +451,7 @@ class Job:
             self.preview_only = preview_only
             self.output_path = output_path
             self.workdir = workdir
+            self.voice_file = voice_file
             self.config_used = {
                 "source": source,
                 "language": language,
@@ -513,6 +516,12 @@ class Job:
                     self.state = "done"
                     self.percent = 100.0
                     self.stage = "Finished"
+                    if not self.preview_only and self.output_path is not None:
+                        try:
+                            extras = [self.voice_file] if self.voice_file else []
+                            _register_video(self.output_path, extras)
+                        except Exception as exc:  # noqa: BLE001
+                            self.log_line(f"Could not add video to the list: {exc}", "WARNING")
                 else:
                     self.state = "error"
                     self.stage = f"Failed (exit {code})"
@@ -542,6 +551,496 @@ class Job:
 
 
 JOB = Job()
+
+
+# ---------------------------------------------------------------------------
+# Finished-video archive
+# ---------------------------------------------------------------------------
+VIDEO_INDEX = config.OUTPUT_DIR / "videos.json"
+VIDEO_LOCK = threading.RLock()
+
+
+def _rel(path: Path) -> str:
+    return path.resolve().relative_to(BASE_DIR).as_posix()
+
+
+def _read_json(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write_videos(records: list[dict]) -> None:
+    VIDEO_INDEX.parent.mkdir(parents=True, exist_ok=True)
+    tmp = VIDEO_INDEX.with_suffix(".tmp")
+    tmp.write_text(json.dumps(records, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(VIDEO_INDEX)
+
+
+def _thumbnail_for(output: Path, manifest: dict, workdir: Path | None) -> str:
+    candidates: list[Path] = []
+    raw = manifest.get("thumbnail")
+    if raw:
+        thumb = Path(str(raw))
+        candidates.append(thumb if thumb.is_absolute() else BASE_DIR / thumb)
+    if workdir is not None:
+        candidates.append(workdir / "thumbnail.jpg")
+    for candidate in candidates:
+        if candidate.is_file():
+            return _rel(candidate)
+    return ""
+
+
+def _video_record(output: Path, extra_resources: list[Path] | None = None) -> dict:
+    output = output.resolve()
+    slug = output.stem
+    manifest_path = output.with_suffix(".manifest.json")
+    manifest = _read_json(manifest_path)
+    workdir = output.parent / f"{slug}_work"
+    if not workdir.is_dir():
+        # A film rendered through the CLI can use a different workdir name.
+        # The manifest records the real one, so follow those paths.
+        workdir = None
+        for key in ("timeline", "subtitles", "voices", "subtitle_cues", "thumbnail"):
+            raw = manifest.get(key)
+            if not raw:
+                continue
+            candidate = Path(str(raw))
+            if not candidate.is_absolute():
+                candidate = BASE_DIR / candidate
+            folder = candidate if candidate.is_dir() else candidate.parent
+            if folder.is_dir() and _inside_output(folder):
+                workdir = folder
+                break
+    resources: list[Path] = [output, manifest_path]
+    if workdir is not None:
+        resources.append(workdir)
+    resources.extend(extra_resources or [])
+    for extra in (
+        output.parent / f"{slug}_story.json",
+        output.parent / "publish" / slug,
+        *(output.parent.glob(f"{slug}*.log")),
+        *(output.parent.glob(f"{slug}_story.json")),
+    ):
+        if extra.exists() and extra not in resources:
+            resources.append(extra)
+    try:
+        stamp = output.stat().st_mtime
+        size = output.stat().st_size
+    except OSError:
+        stamp = time.time()
+        size = 0
+    unique: list[str] = []
+    seen: set[str] = set()
+    for path in resources:
+        if not path.exists():
+            continue
+        try:
+            key = str(path.resolve())
+        except OSError:
+            continue
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(_rel(path))
+    return {
+        "id": slug,
+        "name": output.name,
+        "output": _rel(output),
+        "manifest": _rel(manifest_path) if manifest_path.is_file() else "",
+        "workdir": _rel(workdir) if workdir is not None else "",
+        "thumbnail": _thumbnail_for(output, manifest, workdir),
+        "title": str(manifest.get("title") or slug.replace("_", " ").title()),
+        "language": str(manifest.get("language") or ""),
+        "duration": float(manifest.get("duration") or 0.0),
+        "scenes": int(manifest.get("scenes") or 0),
+        "bytes": size,
+        "created": stamp,
+        "resources": unique,
+        "published": False,
+    }
+
+
+def _seed_videos() -> list[dict]:
+    """Load the archive and add any mp4 already sitting in output/."""
+    with VIDEO_LOCK:
+        records: list[dict] = []
+        if VIDEO_INDEX.is_file():
+            try:
+                raw = json.loads(VIDEO_INDEX.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                raw = []
+            if isinstance(raw, list):
+                for row in raw:
+                    if not isinstance(row, dict):
+                        continue
+                    output = BASE_DIR / str(row.get("output") or "")
+                    if not output.is_file():
+                        continue
+                    extras = [
+                        BASE_DIR / str(item)
+                        for item in (row.get("resources") or [])
+                        if BASE_DIR / str(item) != output
+                    ]
+                    fresh = _video_record(output, [path for path in extras if path.exists()])
+                    fresh["created"] = row.get("created") or fresh["created"]
+                    fresh["published"] = bool(row.get("published"))
+                    if row.get("publish_dir"):
+                        fresh["publish_dir"] = row["publish_dir"]
+                    records.append(fresh)
+        known = {row.get("output") for row in records}
+        for output in config.OUTPUT_DIR.glob("*.mp4"):
+            rel = _rel(output)
+            if rel in known:
+                continue
+            records.append(_video_record(output))
+        records.sort(key=lambda row: float(row.get("created") or 0), reverse=True)
+        _write_videos(records)
+        return records
+
+
+def _videos() -> list[dict]:
+    with VIDEO_LOCK:
+        if not VIDEO_INDEX.is_file():
+            return _seed_videos()
+        try:
+            rows = json.loads(VIDEO_INDEX.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return _seed_videos()
+    if not isinstance(rows, list):
+        return _seed_videos()
+    return [row for row in rows if isinstance(row, dict)]
+
+
+def _video_summaries() -> list[dict]:
+    rows = []
+    for row in _videos():
+        output = BASE_DIR / str(row.get("output") or "")
+        if not output.is_file():
+            continue
+        thumb = row.get("thumbnail") or ""
+        rows.append(
+            {
+                "id": row.get("id"),
+                "name": row.get("name") or output.name,
+                "title": row.get("title") or output.stem,
+                "language": row.get("language") or "",
+                "duration": row.get("duration") or 0,
+                "scenes": row.get("scenes") or 0,
+                "bytes": row.get("bytes") or output.stat().st_size,
+                "created": row.get("created") or output.stat().st_mtime,
+                "published": bool(row.get("published")),
+                "url": f"/files/{_rel(output)}",
+                "thumb_url": f"/files/{thumb}" if thumb else "",
+            }
+        )
+    return rows
+
+
+def _register_video(output: Path, extra_resources: list[Path] | None = None) -> None:
+    output = output.resolve()
+    if not output.is_file():
+        return
+    with VIDEO_LOCK:
+        records = _videos()
+        fresh = _video_record(output, extra_resources)
+        for index, row in enumerate(records):
+            if row.get("id") == fresh["id"]:
+                fresh["created"] = row.get("created") or fresh["created"]
+                fresh["published"] = bool(row.get("published"))
+                records[index] = fresh
+                break
+        else:
+            records.insert(0, fresh)
+        records.sort(key=lambda row: float(row.get("created") or 0), reverse=True)
+        _write_videos(records)
+
+
+def _find_video(video_id: str) -> dict | None:
+    target = str(video_id or "").strip()
+    if not target:
+        return None
+    for row in _videos():
+        if str(row.get("id")) == target:
+            return row
+    return None
+
+
+def _inside_output(path: Path) -> bool:
+    try:
+        resolved = path.resolve()
+        root = config.OUTPUT_DIR.resolve()
+    except OSError:
+        return False
+    return resolved != root and root in resolved.parents
+
+
+def _delete_video(video_id: str) -> dict:
+    """Remove one film and every artifact that belongs to it."""
+    with JOB.lock:
+        if JOB.state in ("running", "starting", "stopping") and JOB.output_path:
+            running = JOB.output_path.resolve()
+        else:
+            running = None
+    record = _find_video(video_id)
+    if record is None:
+        return {"ok": False, "message": "That video is not in the list."}
+
+    output = (BASE_DIR / str(record.get("output") or "")).resolve()
+    if running is not None and output == running:
+        return {"ok": False, "message": "This video is still being rendered. Stop it first."}
+
+    slug = str(record.get("id") or output.stem)
+    targets: list[Path] = []
+    for raw in [record.get("output"), record.get("manifest"), record.get("workdir")]:
+        if raw:
+            targets.append(BASE_DIR / str(raw))
+    targets.extend(BASE_DIR / str(raw) for raw in (record.get("resources") or []))
+    targets.extend(
+        [
+            config.OUTPUT_DIR / "publish" / slug,
+            config.OUTPUT_DIR / f"{slug}_story.json",
+        ]
+    )
+    targets.extend(config.OUTPUT_DIR.glob(f"{slug}*.log"))
+    targets.extend(config.OUTPUT_DIR.glob(f"{slug}_story.json"))
+    for log in config.OUTPUT_DIR.glob("*.log"):
+        if log in targets:
+            continue
+        try:
+            if log.stat().st_size <= 8_000_000 and slug in log.read_text(
+                encoding="utf-8", errors="ignore"
+            ):
+                targets.append(log)
+        except OSError:
+            continue
+    drafts = config.OUTPUT_DIR / "drafts"
+    if drafts.is_dir():
+        targets.extend(drafts.glob(f"{slug}*.json"))
+
+    freed = 0
+    removed = 0
+    failures: list[str] = []
+    seen: set[str] = set()
+    for target in targets:
+        try:
+            key = str(target.resolve())
+        except OSError:
+            continue
+        if key in seen or not _inside_output(target):
+            continue
+        seen.add(key)
+        if not target.exists():
+            continue
+        try:
+            size = _tree_size(target)
+            if target.is_dir():
+                shutil.rmtree(target)
+            else:
+                target.unlink()
+            freed += size
+            removed += 1
+        except OSError as exc:
+            failures.append(f"{target.name}: {exc}")
+
+    with VIDEO_LOCK:
+        rows = [row for row in _videos() if str(row.get("id")) != slug]
+        _write_videos(rows)
+
+    message = f"Deleted {slug}. Freed {freed / 1e6:.1f} MB from {removed} item(s)."
+    if failures:
+        message += f" {len(failures)} item(s) were locked."
+    return {
+        "ok": not failures,
+        "message": message,
+        "freed_bytes": freed,
+        "removed": removed,
+        "failures": failures[:5],
+    }
+
+
+# ---------------------------------------------------------------------------
+# Publish packages
+# ---------------------------------------------------------------------------
+def _publish_context(record: dict) -> tuple[dict, Path | None]:
+    from src import publish_ideas
+
+    output = BASE_DIR / str(record.get("output") or "")
+    manifest = _read_json(BASE_DIR / str(record.get("manifest") or ""))
+    workdir = BASE_DIR / str(record.get("workdir") or "") if record.get("workdir") else None
+    storyboard = _read_json(workdir / "storyboard.json") if workdir else {}
+    context = publish_ideas.context_from(manifest, storyboard)
+    base: Path | None = None
+    thumb = record.get("thumbnail")
+    if thumb:
+        candidate = BASE_DIR / str(thumb)
+        if candidate.is_file():
+            base = candidate
+    if base is None and workdir is not None:
+        for candidate in (
+            workdir / "thumbnail.jpg",
+            *(sorted((workdir / "stills").glob("*.png"))[:1]),
+            *(sorted((workdir / "backgrounds").glob("*.png"))[:1]),
+        ):
+            if candidate.is_file():
+                base = candidate
+                break
+    if base is None and output.is_file():
+        base = output
+    return context, base
+
+
+def _publish_thumb_base(record: dict, base: Path | None) -> Path | None:
+    """Extract one frame when the only art available is the mp4 itself."""
+    if base is not None and base.suffix.lower() == ".mp4":
+        folder = config.OUTPUT_DIR / "publish" / str(record.get("id"))
+        folder.mkdir(parents=True, exist_ok=True)
+        frame = folder / "_base.jpg"
+        if not frame.is_file():
+            try:
+                subprocess.run(
+                    [
+                        config.FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
+                        "-ss", "3", "-i", str(base), "-frames:v", "1",
+                        "-vf", "scale=1280:-1", str(frame),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=90,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+            except (OSError, subprocess.SubprocessError):
+                return None
+        return frame if frame.is_file() else None
+    return base
+
+
+def _publish_suggest(payload: dict) -> dict:
+    from src import publish_ideas
+
+    record = _find_video(str(payload.get("video") or ""))
+    if record is None:
+        return {"ok": False, "message": "Unknown video."}
+    context, base = _publish_context(record)
+    base = _publish_thumb_base(record, base)
+    try:
+        count = max(1, min(10, int(payload.get("count") or 5)))
+    except (TypeError, ValueError):
+        count = 5
+    exclude = payload.get("exclude") or []
+    if not isinstance(exclude, list):
+        exclude = []
+    result = publish_ideas.suggest(
+        context,
+        count=count,
+        exclude=[str(item) for item in exclude],
+        model=payload.get("model") or None,
+    )
+    folder = config.OUTPUT_DIR / "publish" / str(record.get("id"))
+    sets = publish_ideas.build_thumbnails(
+        result["sets"],
+        base,
+        folder,
+        language=context.get("language") or "hi",
+        start_index=len(exclude),
+    )
+    publish_ideas.score_sets(sets, context.get("language") or "hi")
+    for item in sets:
+        thumb = item.get("thumb") or ""
+        item["thumb_url"] = ""
+        if thumb:
+            try:
+                item["thumb_url"] = "/files/" + _rel(Path(thumb))
+            except (OSError, ValueError):
+                pass
+    return {
+        "ok": True,
+        "video": record.get("id"),
+        "title": context.get("title"),
+        "language": context.get("language"),
+        "count": len(sets),
+        "source": result.get("source"),
+        "note": result.get("note"),
+        "sets": sets,
+    }
+
+
+def _publish_auto_pick(payload: dict) -> dict:
+    from src import publish_ideas
+
+    record = _find_video(str(payload.get("video") or ""))
+    if record is None:
+        return {"ok": False, "message": "Unknown video."}
+    context, _base = _publish_context(record)
+    sets = payload.get("sets")
+    if not isinstance(sets, list) or not sets:
+        return {"ok": False, "message": "Generate some suggestions first."}
+    clean = [item for item in sets if isinstance(item, dict) and item.get("title")]
+    return publish_ideas.auto_pick(clean, context.get("language") or "hi")
+
+
+def _publish_finalize(payload: dict) -> dict:
+    record = _find_video(str(payload.get("video") or ""))
+    if record is None:
+        return {"ok": False, "message": "Unknown video."}
+    title = str(payload.get("title") or "").strip()
+    description = str(payload.get("description") or "").strip()
+    if not title or not description:
+        return {"ok": False, "message": "Pick a title and a description first."}
+
+    slug = str(record.get("id"))
+    folder = config.OUTPUT_DIR / "publish" / slug
+    folder.mkdir(parents=True, exist_ok=True)
+
+    thumb_source = str(payload.get("thumb") or "").strip()
+    thumb_target = folder / "thumbnail.jpg"
+    if thumb_source:
+        candidate = Path(thumb_source)
+        if not candidate.is_absolute():
+            candidate = BASE_DIR / thumb_source
+        try:
+            if candidate.is_file() and _inside_output(candidate):
+                shutil.copyfile(candidate, thumb_target)
+        except OSError:
+            pass
+
+    tags = [str(tag).strip().lstrip("#") for tag in (payload.get("tags") or []) if str(tag).strip()]
+    package = {
+        "video": slug,
+        "output": record.get("output"),
+        "title": title,
+        "description": description,
+        "thumbnail_headline": str(payload.get("thumbnail_headline") or "").strip(),
+        "hook": str(payload.get("hook") or "").strip(),
+        "tags": tags,
+        "thumbnail": _rel(thumb_target) if thumb_target.is_file() else "",
+        "source": str(payload.get("source") or ""),
+        "finalized_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    (folder / "publish.json").write_text(
+        json.dumps(package, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+    (folder / "title.txt").write_text(title + "\n", encoding="utf-8")
+    (folder / "description.txt").write_text(description + "\n", encoding="utf-8")
+
+    with VIDEO_LOCK:
+        rows = _videos()
+        for row in rows:
+            if str(row.get("id")) == slug:
+                row["published"] = True
+                row["publish_dir"] = _rel(folder)
+                break
+        _write_videos(rows)
+
+    return {
+        "ok": True,
+        "message": "Publish package saved.",
+        "folder": _rel(folder),
+        "thumbnail_url": f"/files/{_rel(thumb_target)}" if thumb_target.is_file() else "",
+        "package": package,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -1196,6 +1695,21 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/meta":
             self._json(_meta())
             return
+        if path == "/api/videos":
+            self._json({"ok": True, "videos": _video_summaries()})
+            return
+        if path == "/publish":
+            if not PUBLISH_TEMPLATE.exists():
+                self.send_error(500, "publish.html missing")
+                return
+            body = PUBLISH_TEMPLATE.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if path == "/api/voices":
             try:
                 from src.voice_catalog import catalog
@@ -1229,6 +1743,37 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/cleanup":
             result = _cleanup_generated()
+            self._json(result, 200 if result.get("ok") else 409)
+            return
+        if path == "/api/videos":
+            self._json({"ok": True, "videos": _video_summaries()})
+            return
+        if path == "/api/delete-video":
+            try:
+                result = _delete_video(str(self._body().get("id") or ""))
+            except Exception as exc:  # noqa: BLE001
+                result = {"ok": False, "message": f"Delete failed: {exc}"}
+            self._json(result, 200 if result.get("ok") else 409)
+            return
+        if path == "/api/publish/suggest":
+            try:
+                result = _publish_suggest(self._body())
+            except Exception as exc:  # noqa: BLE001
+                result = {"ok": False, "message": f"Could not write suggestions: {exc}"}
+            self._json(result, 200 if result.get("ok") else 409)
+            return
+        if path == "/api/publish/auto-pick":
+            try:
+                result = _publish_auto_pick(self._body())
+            except Exception as exc:  # noqa: BLE001
+                result = {"ok": False, "message": f"Auto pick failed: {exc}"}
+            self._json(result, 200 if result.get("ok") else 409)
+            return
+        if path == "/api/publish/finalize":
+            try:
+                result = _publish_finalize(self._body())
+            except Exception as exc:  # noqa: BLE001
+                result = {"ok": False, "message": f"Could not finalize: {exc}"}
             self._json(result, 200 if result.get("ok") else 409)
             return
         if path == "/api/ideas":
@@ -1340,6 +1885,11 @@ def main(argv: list[str] | None = None) -> int:
     if not (BASE_DIR / "main.py").exists():
         print("main.py not found; run this from the project root.")
         return 2
+
+    try:
+        _seed_videos()
+    except Exception as exc:  # noqa: BLE001
+        print(f"Could not load the video list: {exc}")
 
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     url = f"http://{args.host}:{args.port}/"

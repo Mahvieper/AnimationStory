@@ -39,10 +39,27 @@ from src.voice_engine import VoiceEngine
 # Bump when the renderer's staging/camera art changes so cached scene clips
 # are rebuilt even though the storyboard text did not change.
 RENDER_REVISION = "cinematic-3"
+_DIGEST_CACHE: dict[str, tuple[int, int, str]] = {}
+
+
+def _file_digest(path: Path) -> str:
+    """SHA-1 of a rig asset, cached by size/mtime for repeat scene checks."""
+    stat = path.stat()
+    key = str(path)
+    cached = _DIGEST_CACHE.get(key)
+    if cached and cached[0] == stat.st_size and cached[1] == stat.st_mtime_ns:
+        return cached[2]
+    digest = hashlib.sha1()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    value = digest.hexdigest()
+    _DIGEST_CACHE[key] = (stat.st_size, stat.st_mtime_ns, value)
+    return value
 
 
 def _rig_signature(names) -> str:
-    """Hash the rig art so re-drawn bodies invalidate cached scene clips."""
+    """Hash rig art content so touching rig.json does not invalidate clips."""
     digest = hashlib.sha1()
     for name in sorted(set(names)):
         folder = config.CHARACTERS_DIR / name
@@ -56,11 +73,9 @@ def _rig_signature(names) -> str:
         ):
             path = folder / filename
             if path.exists():
-                stat = path.stat()
-                digest.update(f"{name}/{filename}:{stat.st_size}:{stat.st_mtime_ns}|".encode())
+                digest.update(f"{name}/{filename}:{_file_digest(path)}|".encode())
         for path in sorted(folder.glob("arm_*.png")):
-            stat = path.stat()
-            digest.update(f"{name}/{path.name}:{stat.st_size}:{stat.st_mtime_ns}|".encode())
+            digest.update(f"{name}/{path.name}:{_file_digest(path)}|".encode())
     return digest.hexdigest()[:8]
 
 

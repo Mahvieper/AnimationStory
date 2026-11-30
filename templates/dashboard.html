@@ -239,6 +239,8 @@
   .btn.primary:hover:not(:disabled){filter:brightness(1.06)}
   .btn.danger{background:rgba(228,105,95,.14);border:1px solid rgba(228,105,95,.45);color:#ffb4ad}
   .btn.danger:hover:not(:disabled){background:rgba(228,105,95,.24)}
+  .btn.tiny{padding:6px 11px;font-size:11.5px;border-radius:8px;gap:6px}
+  .btn.primary.tiny{flex:none}
   .btn:disabled{opacity:.45;cursor:not-allowed}
   .actions .kbd{font-size:11px;color:var(--muted);margin-right:2px}
 
@@ -286,8 +288,21 @@
 
   /* ---- result ---- */
   .result-b{padding:14px 18px 18px;display:flex;flex-direction:column;gap:13px}
-  video{width:100%;border-radius:12px;background:#000;display:none;border:1px solid var(--line)}
-  video.show{display:block}
+  video{width:100%;border-radius:12px;background:#000;border:1px solid var(--line)}
+  .vidlist{display:flex;flex-direction:column;gap:12px}
+  .vidcard{border:1px solid var(--line);border-radius:13px;background:#0f1927;overflow:hidden}
+  .vidcard.running{border-color:rgba(79,179,169,.5);box-shadow:inset 3px 0 0 var(--teal)}
+  .vidcard .vidthumb{position:relative;aspect-ratio:16/9;background:#05080d;display:block;width:100%}
+  .vidcard video{display:block;width:100%;height:100%;object-fit:contain;border:0;border-radius:0}
+  .vidcard .vidinfo{padding:11px 13px 12px;display:flex;flex-direction:column;gap:9px}
+  .vidcard .vidtitle{font-size:14px;font-weight:650;line-height:1.3;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .vidcard .vidtitle .badge{font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;
+    color:#8fe0d6;background:rgba(79,179,169,.13);border:1px solid rgba(79,179,169,.35);border-radius:999px;padding:2px 7px}
+  .vidcard .vidtitle .badge.pub{color:#ffe1ad;background:rgba(232,163,61,.13);border-color:rgba(232,163,61,.4)}
+  .vidcard .vidmeta{font-size:11.5px;color:var(--muted);font-family:ui-monospace,Consolas,monospace}
+  .vidcard .vidactions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .vidcard .vidactions .spacer{flex:1}
+  .vidcard .file{font-size:11px;color:#7e91ae;font-family:ui-monospace,Consolas,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .dlrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--muted)}
   .dlrow .name{font-family:ui-monospace,Consolas,monospace;color:#dbe6f7}
   table.meta{width:100%;border-collapse:collapse;font-size:12.5px}
@@ -786,18 +801,12 @@
 
     <div class="card">
       <div class="card-h">
-        <h2>Result</h2>
+        <h2>Results</h2>
         <span class="hint" id="resultHint">nothing rendered yet</span>
       </div>
       <div class="result-b">
-        <video id="player" controls playsinline preload="metadata"></video>
-        <div class="dlrow" id="dlrow" style="display:none">
-          <span class="name" id="outName"></span>
-          <a id="dlLink" class="ghost tiny" download>⬇ Download MP4</a>
-        </div>
-        <table class="meta" id="metaTable"></table>
-        <div class="stills" id="stills"></div>
-        <div class="empty" id="resultEmpty">The finished video, its manifest and one still per scene appear here.</div>
+        <div class="empty" id="resultEmpty">Finished videos appear here. Delete removes the film and all of its renders, audio, backgrounds and images.</div>
+        <div class="vidlist" id="vidList"></div>
       </div>
     </div>
   </aside>
@@ -822,8 +831,8 @@
     polling: false,
     jobState: "idle",
     logCount: 0,
-    lastOutput: null,
-    stillsKey: "",
+    videos: [],
+    videosKey: "",
     timers: {},
     ideas: [],
     ideaShowAll: false,
@@ -2029,6 +2038,7 @@
 
   function renderStatus(st) {
     if (!st) return;
+    const previousState = state.jobState;
     setStatePill(st.state || "idle");
     appendLogs(st.logs);
     if (typeof st.log_next === "number") state.since = st.log_next;
@@ -2058,55 +2068,68 @@
       $("#resultHint").textContent = "preview stills";
     }
 
-    // video
-    if (st.output && st.output.url) {
-      const key = st.output.mtime + ":" + st.output.bytes;
-      if (state.lastOutput !== key) {
-        state.lastOutput = key;
-        const player = $("#player");
-        player.src = st.output.url + "?v=" + encodeURIComponent(st.output.mtime);
-        player.classList.add("show");
-        $("#dlrow").style.display = "flex";
-        $("#resultEmpty").style.display = "none";
-        $("#outName").textContent = st.output.name;
-        const link = $("#dlLink");
-        link.href = st.output.url;
-        link.setAttribute("download", st.output.name);
-        $("#resultHint").textContent = fmtBytes(st.output.bytes) + " · ready";
-      }
-    }
-
-    if (st.manifest) renderManifest(st.manifest);
-    renderStills(st.stills || []);
+    if (st.state === "done" && previousState !== "done") loadVideos(true);
   }
 
-  function renderManifest(m) {
-    const rows = [];
-    if (m.title) rows.push(["Title", m.title]);
-    if (m.duration) rows.push(["Duration", Number(m.duration).toFixed(2) + " s"]);
-    if (m.video) rows.push(["Video", `${m.video.width}×${m.video.height} · ${m.video.fps}fps · ${m.video.codec} · ${m.video.pix_fmt}`]);
-    if (m.audio) rows.push(["Audio", `${m.audio.codec} · ${m.audio.sample_rate} Hz · ${m.audio.channels} ch`]);
-    if (m.size_bytes) rows.push(["File size", fmtBytes(m.size_bytes)]);
-    if (m.scenes) rows.push(["Scenes", String(m.scenes)]);
-    if (m.render_seconds) rows.push(["Render", fmtTime(m.render_seconds)]);
-    if (m.language) rows.push(["Language", String(m.language).toUpperCase()]);
-    $("#metaTable").innerHTML = rows.map(([k, v]) =>
-      `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("");
+  /* ------------------------------------------------------------- results */
+  async function loadVideos(force = false) {
+    try {
+      const res = await fetch("/api/videos", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      const videos = data.videos || [];
+      const key = videos.map((v) =>
+        `${v.id}:${v.bytes}:${v.created}:${v.published}`).join("|");
+      if (!force && key === state.videosKey) return;
+      state.videosKey = key;
+      state.videos = videos;
+      renderVideos();
+    } catch (err) {
+      /* server restarting; keep the current list */
+    }
   }
 
-  function renderStills(stills) {
-    const key = stills.map((s) => s.name).join("|");
-    if (key === state.stillsKey) return;
-    state.stillsKey = key;
-    const box = $("#stills");
-    box.innerHTML = stills.map((s) =>
-      `<a href="${esc(s.url)}" target="_blank" rel="noopener" title="${esc(s.name)}">
-         <img src="${esc(s.url)}?v=${Date.now()}" alt="${esc(s.name)}" loading="lazy">
-       </a>`).join("");
-    $("#resultEmpty").style.display = (stills.length || state.lastOutput) ? "none" : "block";
-    if (stills.length && !state.lastOutput) {
-      $("#resultHint").textContent = `${stills.length} still${stills.length === 1 ? "" : "s"}`;
-    }
+  function renderVideos() {
+    const videos = state.videos;
+    $("#resultEmpty").style.display = videos.length ? "none" : "block";
+    $("#resultHint").textContent = videos.length
+      ? `${videos.length} video${videos.length === 1 ? "" : "s"}`
+      : "nothing rendered yet";
+    $("#vidList").innerHTML = videos.map((v) => {
+      const when = v.created ? new Date(v.created * 1000).toLocaleString() : "";
+      return `<article class="vidcard" data-id="${esc(v.id)}">
+        <div class="vidthumb">
+          <video controls preload="none" playsinline poster="${esc(v.thumb_url || "")}" src="${esc(v.url)}"></video>
+        </div>
+        <div class="vidinfo">
+          <div class="vidtitle">${esc(v.title)}
+            ${v.published ? '<span class="badge pub">packaged</span>' : ""}
+          </div>
+          <div class="vidmeta">${fmtTime(v.duration)} · ${fmtBytes(v.bytes)} · ${v.scenes || "?"} scenes${when ? " · " + esc(when) : ""}</div>
+          <div class="vidactions">
+            <a class="ghost tiny" href="${esc(v.url)}" download="${esc(v.name)}">⬇ Download</a>
+            <span class="spacer"></span>
+            <button type="button" class="btn primary tiny publishBtn" data-id="${esc(v.id)}">▶ Publish</button>
+            <button type="button" class="btn danger tiny deleteBtn" data-id="${esc(v.id)}">🗑 Delete</button>
+          </div>
+          <div class="file" title="${esc(v.name)}">${esc(v.name)}</div>
+        </div>
+      </article>`;
+    }).join("");
+  }
+
+  async function deleteVideo(id) {
+    const row = state.videos.find((v) => v.id === id);
+    const label = row ? row.title : id;
+    if (!confirm(`Delete “${label}”?\n\nThis removes the video, every rendered scene, the audio, backgrounds, images and any cached files for it.`)) return;
+    const res = await fetch("/api/delete-video", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    });
+    const data = await res.json().catch(() => ({}));
+    toast(data.message || (data.ok ? "Deleted." : "Delete failed."), !data.ok);
+    await loadVideos(true);
   }
 
   /* --------------------------------------------------------------- polling */
@@ -2125,6 +2148,7 @@
 
   async function loop() {
     await poll();
+    await loadVideos(false);
     const fast = state.jobState === "running" || state.jobState === "stopping";
     state.timers.loop = setTimeout(loop, fast ? 900 : 2500);
   }
@@ -2168,6 +2192,18 @@
     $("#stopBtn").addEventListener("click", stopJob);
     $("#killBtn").addEventListener("click", killAll);
     $("#cleanBtn").addEventListener("click", cleanGenerated);
+    $("#vidList").addEventListener("click", (event) => {
+      const del = event.target.closest(".deleteBtn");
+      if (del) {
+        event.preventDefault();
+        deleteVideo(del.dataset.id);
+        return;
+      }
+      const pub = event.target.closest(".publishBtn");
+      if (pub) {
+        window.open(`/publish?video=${encodeURIComponent(pub.dataset.id)}`, "_blank", "noopener");
+      }
+    });
 
     $("#scenes").addEventListener("input", () => { invalidateDraft(); updateDerived(); });
     $("#target").addEventListener("input", () => {
@@ -2248,6 +2284,7 @@
     await loadMeta();
     updateDerived();
     await poll();
+    await loadVideos(true);
     loop();
   })();
 })();
