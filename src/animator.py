@@ -120,6 +120,23 @@ class Rig:
         self._layers: dict[str, Image.Image] = {}
         self._scaled: OrderedDict[tuple, Image.Image] = OrderedDict()
         self._alpha_cache: OrderedDict[tuple, Image.Image] = OrderedDict()
+        self.soles_y = self._measure_soles()
+
+    def _measure_soles(self) -> float:
+        """The y of the actual soles in the body layer.
+
+        Hand-drawn and sliced rigs both leave a little transparent padding
+        under the feet, and it is not always the same.  Measuring the alpha
+        lets the animator put the soles exactly on the planned floor line
+        instead of assuming a fixed canvas inset.
+        """
+        try:
+            bbox = self.layer(self.data["body"]).getchannel("A").getbbox()
+        except Exception:  # noqa: BLE001 - broken layer, use the rig hint
+            bbox = None
+        if bbox:
+            return float(min(self.canvas_h, bbox[3]))
+        return float(self.data.get("foot_y") or (self.canvas_h - 25))
 
     def layer(self, key: str) -> Image.Image:
         if key not in self._layers:
@@ -301,8 +318,12 @@ class CharInstance:
         if self.foot_y - self.visible_h < min_top:
             self.foot_y = min_top + self.visible_h
         self.foot_y = min(self.foot_y, max_foot)
+        # Plant the measured soles on the planned floor line.  The old fixed
+        # 25 px canvas inset only matched one art style; sliced AI bodies end
+        # at a different y, which left them hovering or sunk into the floor.
+        self.foot_y = float(round(self.foot_y))
         self.left = placement.x_pos * base_w - (rig.canvas_w / 2) * self.scale
-        self.top = self.foot_y - (rig.canvas_h - 25) * self.scale
+        self.top = self.foot_y - rig.soles_y * self.scale
         self.mirror = placement.facing == "left"
         self.phase = _hash01("blink", self.name, scene.scene_id)
         self.blink_offset = _hash01("blink-offset", self.name, scene.scene_id)
@@ -338,13 +359,15 @@ class CharInstance:
         talk = 0.0
         if state.speaking:
             talk = math.sin(2 * math.pi * 4.3 * t) * 2.6 * self.scale
-        body_dy = breath + talk * 0.5
+        # Breathing and talking move the head only.  Offsetting the body layer
+        # lifted the measured soles off the floor line on every beat.
+        body_dy = 0.0
         head_dy = breath * 1.5 + talk
 
         canvas = Image.new("RGBA", (self.width, self.height), (0, 0, 0, 0))
         composite_clipped(canvas, self._scaled(self.rig.body(), "body"), (0, int(round(body_dy))))
 
-        arm_dy = body_dy + state.arm_bob * 5.0 * self.scale
+        arm_dy = state.arm_bob * 5.0 * self.scale
         weight = state.gesture_weight if state.gesture_weight > 0.02 else 0.0
         for side, pose in (("left", state.left_pose), ("right", state.right_pose)):
             idle = self._scaled(self.rig.arm(side, "idle"), f"{side}_idle")

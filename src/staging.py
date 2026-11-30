@@ -9,7 +9,7 @@ CHAR_WIDTH = 0.315
 # Hard floor so a crowded scene still fits: six figures at 0.55 overlap their
 # feet, which reads as one blob.  Shrinking further keeps every face visible.
 MIN_SCALE = 0.40
-GROUND_TOP = 0.88
+GROUND_TOP = 0.945
 GROUND_BOTTOM = 0.965
 
 
@@ -36,6 +36,15 @@ def spread_stage(
         return
     for placement in placements:
         placement.y_pos = round(ground_y(placement.y_pos), 4)
+
+    # The painted plate has one ground plane.  A planner that parks one
+    # character at 0.88 and another at 0.96 makes the first look airborne, so
+    # give the whole group a single shared floor line.
+    if len(placements) > 1:
+        floors = sorted(p.y_pos for p in placements)
+        floor = floors[len(floors) // 2]
+        for placement in placements:
+            placement.y_pos = floor
 
     if len(placements) == 1:
         placements[0].x_pos = max(0.25, min(0.75, placements[0].x_pos))

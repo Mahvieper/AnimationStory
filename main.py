@@ -40,7 +40,7 @@ from src.voice_engine import VoiceEngine
 
 # Bump when the renderer's staging/camera art changes so cached scene clips
 # are rebuilt even though the storyboard text did not change.
-RENDER_REVISION = "cinematic-3"
+RENDER_REVISION = "cinematic-4"
 _DIGEST_CACHE: dict[str, tuple[int, int, str]] = {}
 
 
@@ -471,8 +471,29 @@ def run(args: argparse.Namespace) -> int:
 
     hook_shot = None
     if not args.no_hook:
+        # The hook shot holds the hero's mouth open, so it must be redrawn when
+        # the rig art or renderer changes — otherwise the poster keeps the old
+        # (buggy) face even though the scenes were re-rendered.
+        hook_dir = workdir / "hook"
+        hook_rev = "|".join(
+            (
+                RENDER_REVISION,
+                str(getattr(config, "VOICE_REVISION", "")),
+                _rig_signature(
+                    name
+                    for scene in timeline.scenes
+                    for name in (p.name for p in scene.scene.characters_on_stage)
+                ),
+            )
+        )
+        rev_file = hook_dir / "revision.txt"
         try:
-            hook_shot = build_hook(timeline, workdir / "hook", force=args.force)
+            hook_force = args.force or rev_file.read_text(encoding="utf-8").strip() != hook_rev
+        except OSError:
+            hook_force = True
+        try:
+            hook_shot = build_hook(timeline, hook_dir, force=hook_force)
+            rev_file.write_text(hook_rev, encoding="utf-8")
         except Exception as exc:  # noqa: BLE001
             logger.warning("Hook shot skipped: %s", exc)
 

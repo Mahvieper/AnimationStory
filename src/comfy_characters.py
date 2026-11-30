@@ -1158,6 +1158,8 @@ def _detect_face_marks(
 
     mouth_y = eye_y + 0.60 * face_h
     mouth_w = float(max(46, min(84, eye_gap * 0.70)))
+    # The nose sits between the eyes and the mouth; keep every viseme below it.
+    nose_y = int(round(eye_y + 0.44 * face_h))
 
     moustache = None
     if bearded:
@@ -1226,6 +1228,7 @@ def _detect_face_marks(
         "eye_cx": eye_cx,
         "eye_y": eye_y,
         "mouth": (eye_cx, mouth_y, mouth_w),
+        "nose_y": nose_y,
         "moustache": moustache[0] if moustache is not None else None,
         "patch": patch,
         "erase_mouth": erase,
@@ -1360,19 +1363,32 @@ def _model_mouths(
         eye="#2B1A12",
     )
     mx, my, mouth_w = marks["mouth"]
-    scale = max(0.55, min(1.15, mouth_w / 68.0))
+    scale = max(0.55, min(1.05, mouth_w / 68.0))
     moustache = marks.get("moustache")
     erase = bool(marks.get("erase_mouth"))
+    # Visemes are drawn around the neutral centre and tall ones (D/H) grow in
+    # both directions.  Keep the neutral alignment, but never let a tall
+    # viseme's upper lip climb over the nose: clamp its top edge below the
+    # detected nose and let the jaw drop downward instead.
+    base_dy = my - 352.0 * scale
+    nose_y = marks.get("nose_y")
+    lip_limit = float(nose_y) + 5.0 if nose_y is not None else None
     layers: dict[str, Image.Image] = {}
     for shape in MOUTH_SHAPES:
         if shape in ("A", "X") and not erase:
             layers[shape] = Image.new("RGBA", (HEAD_SIZE, HEAD_SIZE), (0, 0, 0, 0))
             continue
+        feature = draw_mouth(feature_spec, shape)
+        bbox = feature.getbbox()
+        top = bbox[1] if bbox else 352
+        dy = base_dy
+        if lip_limit is not None:
+            dy = max(dy, lip_limit - top * scale)
         layer = _place_feature_at(
-            draw_mouth(feature_spec, shape),
+            feature,
             scale,
             mx - 240.0 * scale,
-            my - 352.0 * scale,
+            dy,
         )
         if moustache is not None:
             _composite_at(layer, moustache, 0, 0)
