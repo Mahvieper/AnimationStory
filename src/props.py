@@ -555,10 +555,11 @@ def detect_prop_kinds(text: str) -> list[str]:
     lowered = str(text or "").lower()
 
     def has_word(word: str) -> bool:
-        # Short English words like "cart" must not match "cartoon".
-        if word.isascii() and word.isalpha():
-            return re.search(rf"\b{re.escape(word)}\b", lowered) is not None
-        return word in lowered
+        # Unicode-aware boundaries: "गाय" (cow) must not match "गायब"
+        # (vanished), and "cart" must not match "cartoon".
+        return (
+            re.search(rf"(?<!\w){re.escape(word)}(?!\w)", lowered) is not None
+        )
 
     found = []
     for kind in _PROP_ORDER:
