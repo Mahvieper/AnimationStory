@@ -217,7 +217,7 @@ def _create_missing(
     rebuild_non_ai: bool = False,
 ) -> tuple[list[CastMember], list[str], list[str]]:
     logger = get_logger()
-    from .character_factory import create_character
+    from .character_factory import STARTERS, create_character
 
     created: list[str] = []
     reused: list[str] = []
@@ -227,10 +227,13 @@ def _create_missing(
             rig = rows[member.name] or {}
             # A hand-drawn rig stays frontal (0°).  When the run asks for AI
             # sheets, optionally repaint it so the cast matches the 3/4 style.
+            # The three curated starters are never overwritten by the factory,
+            # so leave them alone instead of renaming them.
             repaint = bool(
                 rebuild_non_ai
                 and create_rigs
                 and prefer_ai is not False
+                and member.name not in STARTERS
                 and not rig.get("ai_generated")
             )
             if not repaint:
