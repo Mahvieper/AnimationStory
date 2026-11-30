@@ -476,7 +476,7 @@ def draw_mouth(spec: CharacterSpec, shape: str) -> Image.Image:
     lip = spec.lip
     lip_light = shade(lip, 1.16)
     lip_dark = shade(lip, 0.62)
-    interior = "#3B1013"
+    interior = "#451216"
     teeth = "#EADCC1"
     teeth_shadow = rgba("#B79E76", 175)
     tongue = "#A84A50"
@@ -575,12 +575,23 @@ def draw_mouth(spec: CharacterSpec, shape: str) -> Image.Image:
         return c.final()
 
     if shape == "E":
-        # O / W: rounded pucker. Here the lip ring is the point of the shape.
-        w, h = 38, 30
-        box = (cx - w / 2.0, TOP + 1, cx + w / 2.0, TOP + 1 + h)
-        outer = (box[0] - 7, box[1] - 6, box[2] + 7, box[3] + 6)
+        # O / W: rounded pucker.  A dark disc reads as a bullet hole, so the
+        # opening is smaller, ringed by the lip, and lit along the inner lower
+        # lip the way a real pursed mouth is.
+        w, h = 32, 26
+        box = (cx - w / 2.0, TOP + 3, cx + w / 2.0, TOP + 3 + h)
+        outer = (box[0] - 8, box[1] - 7, box[2] + 8, box[3] + 7)
         c.ellipse(outer, fill=lip)
-        c.ellipse(box, fill=interior)
+        c.ellipse(box, fill=shade(lip, 0.45))
+        inner = (box[0] + 4, box[1] + 3, box[2] - 4, box[3] - 3)
+        c.ellipse(inner, fill=interior)
+        c.arc(
+            (inner[0], inner[1] + 2, inner[2], inner[3] + 4),
+            20,
+            160,
+            fill=rgba(shade(lip, 0.72), 215),
+            width=3.2,
+        )
         c.ellipse(box, outline=lip_line, width=2.2)
         c.arc(outer, 25, 155, fill=rgba(lip_light, 180), width=3.0)
         c.arc(outer, 200, 340, fill=rgba(lip_dark, 110), width=2.0)
