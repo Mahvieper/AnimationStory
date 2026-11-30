@@ -99,6 +99,53 @@ def _voice_rows() -> list[dict]:
     return rows
 
 
+def _wav_seconds(path: Path) -> float:
+    try:
+        with wave.open(str(path), "rb") as handle:
+            rate = handle.getframerate() or 24000
+            return round(handle.getnframes() / float(rate), 1)
+    except Exception:  # noqa: BLE001 - not PCM, or unreadable
+        return round(_probe_seconds(path), 1)
+
+
+def _voice_list() -> list[dict]:
+    """Every reference WAV with its sidecar metadata and duration."""
+    rows: list[dict] = []
+    seen: set[str] = set()
+    for path in sorted(config.VOICES_DIR.rglob("*.wav")):
+        if not path.is_file():
+            continue
+        key = str(path.resolve())
+        if key in seen:
+            continue
+        seen.add(key)
+        meta: dict = {}
+        sidecar = path.with_suffix(".json")
+        if sidecar.is_file():
+            try:
+                payload = json.loads(sidecar.read_text(encoding="utf-8"))
+                if isinstance(payload, dict):
+                    meta = payload
+            except (OSError, ValueError):
+                meta = {}
+        clone = bool(meta) or path.parent.resolve() == UPLOAD_DIR.resolve()
+        label = str(meta.get("label") or path.stem)
+        row = {
+            "label": label,
+            "path": key,
+            "file": path.name,
+            "seconds": _wav_seconds(path),
+            "gender": str(meta.get("gender") or ""),
+            "age": str(meta.get("age") or ""),
+            "language": str(meta.get("language") or ""),
+            "clone": clone,
+        }
+        if clone:
+            row["url"] = f"/uploads/{path.name}"
+        rows.append(row)
+    return rows
+
+
 def _default_voice(rows: list[dict]) -> str:
     for row in rows:
         if "kamini" in row["label"].lower():
@@ -407,6 +454,14 @@ PAGE = """<!doctype html>
   .err{color:var(--bad)}
   .players{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-top:20px}
   .players label{margin-top:0}
+  .count{color:var(--muted);font-weight:500;font-size:.85rem;margin-left:6px}
+  .vlist{display:grid;gap:8px;margin-top:16px}
+  .vrow{display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:center;border:1px solid var(--line);border-radius:12px;background:#0b1524;padding:10px 12px}
+  .vrow.current{border-color:#3d6fc4;box-shadow:0 0 0 1px rgba(110,168,254,.25)}
+  .vinfo b{display:block;font-size:.92rem}
+  .vinfo span{display:block;color:var(--muted);font-size:.78rem;margin-top:2px}
+  .vbtn{padding:7px 12px;font-size:.8rem;border-radius:9px}
+  #libPlayer{margin-top:14px}
   footer{margin-top:26px;color:#6f82a0;font-size:.8rem}
   code{background:#0b1524;border:1px solid var(--line);border-radius:6px;padding:1px 6px}
   @media(max-width:640px){.row,.sliders,.row.three{grid-template-columns:1fr}}
@@ -528,6 +583,18 @@ PAGE = """<!doctype html>
       </div>
     </div>
     <div class="out" id="cloneOut"></div>
+  </div>
+
+  <div class="card" id="libCard">
+    <div class="cardhead">
+      <div>
+        <h2>Cloned voices <span class="count" id="libCount"></span></h2>
+        <p class="sub2">Every clone saved here or from the story dashboard. Play the reference, then press <b>Use</b> to make it the Speak voice above — or cast it in a film.</p>
+      </div>
+      <button type="button" class="btn ghost" id="libRefresh">↻ Refresh</button>
+    </div>
+    <audio id="libPlayer" controls style="display:none"></audio>
+    <div class="vlist" id="libList"><p class="hint">Loading…</p></div>
   </div>
 
   <footer>
@@ -757,7 +824,7 @@ PAGE = """<!doctype html>
       if (!option) {
         option = document.createElement("option");
         option.value = voice.path;
-        option.textContent = "uploads/" + voice.file;
+        option.textContent = voice.label + " · cloned";
         $("#voice").appendChild(option);
       }
       $("#voice").value = voice.path;
@@ -785,6 +852,7 @@ PAGE = """<!doctype html>
           "<b>" + voice.seconds + "s</b> reference" + trimNote + " · saved as <b>" +
           voice.label + "</b><br>" + voice.path;
       }
+      await loadClones();
     } catch (err) {
       cloneHint.textContent = "Save failed: " + err.message;
       setClonePill("error", "failed");
@@ -797,6 +865,71 @@ PAGE = """<!doctype html>
   $("#cloneFile").addEventListener("change", pickFile);
   $("#cloneRec").addEventListener("click", toggleRecord);
   $("#cloneSave").addEventListener("click", saveClone);
+
+  /* --------------------------------------------------------- cloned list */
+  const libPlayer = $("#libPlayer"), libList = $("#libList");
+  const escHtml = (value) =>
+    String(value == null ? "" : value).replace(/[&<>"']/g, (ch) => (
+      { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]
+    ));
+
+  async function loadClones() {
+    try {
+      const res = await fetch("/api/voices", { cache: "no-store" });
+      const data = await res.json();
+      const clones = (data.voices || []).filter((voice) => voice.clone);
+      $("#libCount").textContent = clones.length ? "(" + clones.length + ")" : "";
+      if (!clones.length) {
+        libList.innerHTML =
+          '<p class="hint">No cloned voices yet — save one above and it will appear here.</p>';
+        return;
+      }
+      libList.innerHTML = clones
+        .map((voice) => {
+          const meta = [voice.seconds ? voice.seconds + " s" : "", voice.gender, voice.age, voice.language]
+            .filter(Boolean)
+            .join(" · ");
+          const current = $("#voice").value === voice.path ? " current" : "";
+          return (
+            '<div class="vrow' + current + '" data-path="' + escHtml(voice.path) +
+            '" data-url="' + escHtml(voice.url) + '">' +
+            '<div class="vinfo"><b>' + escHtml(voice.label) + "</b><span>" +
+            escHtml(meta || voice.file) + "</span></div>" +
+            '<button type="button" class="btn ghost vbtn" data-act="play">▶ Play</button>' +
+            '<button type="button" class="btn ghost vbtn" data-act="use">Use</button>' +
+            "</div>"
+          );
+        })
+        .join("");
+      libList.querySelectorAll(".vrow").forEach((row) => {
+        row.querySelector('[data-act="play"]').addEventListener("click", () => {
+          libPlayer.style.display = "";
+          libPlayer.src = row.dataset.url + "?t=" + Date.now();
+          libPlayer.play().catch(() => {});
+        });
+        row.querySelector('[data-act="use"]').addEventListener("click", () => {
+          const path = row.dataset.path;
+          const option = [...document.querySelectorAll("#voice option")].find(
+            (item) => item.value === path,
+          );
+          if (!option) return;
+          $("#voice").value = path;
+          libList.querySelectorAll(".vrow").forEach((other) => {
+            other.classList.toggle("current", other === row);
+          });
+          $("#text").scrollIntoView({ behavior: "smooth", block: "center" });
+          setTimeout(() => $("#text").focus(), 400);
+          hint.textContent = "Speak voice set to " + option.textContent + ".";
+        });
+      });
+    } catch (err) {
+      libList.innerHTML =
+        '<p class="hint err">Could not load the voice list: ' + escHtml(err.message) + "</p>";
+    }
+  }
+
+  $("#libRefresh").addEventListener("click", loadClones);
+  loadClones();
 </script>
 </body>
 </html>
@@ -824,11 +957,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802
         path = urlparse(self.path).path
         if path in {"/", "/index.html"}:
-            voices = _voice_rows()
+            voices = _voice_list()
             default = _default_voice(voices)
             voice_html = "".join(
                 f'<option value="{_attr(row["path"])}"'
-                f'{" selected" if row["path"] == default else ""}>{_attr(row["label"])}</option>'
+                f'{" selected" if row["path"] == default else ""}>'
+                f'{_attr(row["label"] + " · cloned" if row["clone"] else row["file"])}'
+                "</option>"
                 for row in voices
             ) or '<option value="">No WAV files in assets/voices</option>'
             lang_html = "".join(
@@ -852,6 +987,9 @@ class Handler(BaseHTTPRequestHandler):
                     "out_dir": str(OUT_DIR),
                 }
             )
+            return
+        if path == "/api/voices":
+            self._json({"ok": True, "voices": _voice_list()})
             return
         if path.startswith("/audio/"):
             name = Path(unquote(path[len("/audio/"):])).name

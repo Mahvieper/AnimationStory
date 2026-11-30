@@ -433,6 +433,7 @@
   }
   .voicechip:hover{border-color:#4a6088;background:#12202f}
   .voicechip .vname{font-size:12.5px;font-weight:700}
+  .voicechip .vtag{display:inline-block;margin-left:5px;padding:1px 5px;border-radius:999px;background:rgba(52,211,153,.12);border:1px solid rgba(52,211,153,.3);color:#8fd3b7;font-size:9px;letter-spacing:.06em;text-transform:uppercase;vertical-align:1px}
   .voicechip .vmeta{grid-column:1;font-size:10.5px;color:var(--muted);line-height:1.35}
   .voicechip .vplay{
     grid-row:1/3;grid-column:2;width:30px;height:30px;display:grid;place-items:center;
@@ -1283,12 +1284,17 @@
       box.innerHTML = '<p class="note">No cloned voices found yet.</p>';
       return;
     }
-    box.innerHTML = catalog.map((v) => `
+    box.innerHTML = catalog.map((v) => {
+      const cloned = Array.isArray(v.tags) && v.tags.includes("uploaded")
+        ? '<span class="vtag">cloned</span>'
+        : "";
+      return `
       <button type="button" class="voicechip" data-voice="${esc(v.id)}" title="${esc(v.description)}">
-        <span class="vname">${esc(v.label)}</span>
+        <span class="vname">${esc(v.label)}${cloned}</span>
         <span class="vmeta">${esc(v.description)}</span>
         <span class="vplay">▶</span>
-      </button>`).join("");
+      </button>`;
+    }).join("");
     $$("#voiceLib .voicechip").forEach((btn) => {
       btn.addEventListener("click", () => previewVoice(btn.dataset.voice, btn));
     });
