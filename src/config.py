@@ -460,6 +460,19 @@ CHATTERBOX_TEMPO = float(os.environ.get("CSP_CHATTERBOX_TEMPO", "1.06"))
 VOICE_TARGET_RMS_DB = -18.0
 VOICE_PEAK_DB = -1.5
 VOICE_HIGHPASS_HZ = 75
+# Voice check: every synthesised line is measured for artefacts the local TTS
+# engines sometimes leave (a steady hiss, mains hum, DC offset, clipping) and
+# repaired only when something is actually wrong.
+VOICE_NOISE_CHECK = os.environ.get("CSP_VOICE_NOISE_CHECK", "1").strip().lower() not in {
+    "0",
+    "false",
+    "no",
+    "off",
+}
+VOICE_NOISE_FLOOR_DB = float(os.environ.get("CSP_VOICE_NOISE_FLOOR", "-42"))
+VOICE_HUM_DB = float(os.environ.get("CSP_VOICE_HUM", "-30"))
+VOICE_DC_OFFSET = float(os.environ.get("CSP_VOICE_DC", "0.004"))
+VOICE_CLIP_RATIO = float(os.environ.get("CSP_VOICE_CLIP", "0.0005"))
 # Rhubarb's phonetic recogniser is English-only.  Hindi lines use the
 # language-agnostic energy visemes, and English lines fall back automatically
 # when the recognised cues do not follow the waveform.

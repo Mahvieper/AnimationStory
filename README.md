@@ -660,6 +660,33 @@ If Rhubarb is missing or fails, `lipsync_engine.py` estimates visemes from
 short-time RMS energy and spectral centroid at 30 fps and writes the same JSON
 shape, so downstream code is unaffected.
 
+## Voice check
+
+Every dialogue and narration line passes through `audio_qc.py` after synthesis
+(and again when a cached take is reused). It measures the finished WAV and only
+rebuilds it when a real artefact is present:
+
+| Defect | Detection | Repair |
+|---|---|---|
+| broadband hiss | `astats` noise floor above −42 dB | `afftdn` tied to the measured floor |
+| mains hum | steady 50/60 Hz sine (least-squares projection) | narrow notches at the tone and its octave |
+| DC offset | mean not on zero | 35 Hz high-pass |
+| clipping | flat tops near full scale | reported only (the take must be re-synthesised) |
+
+Breaths, plosives and fricatives are left alone. A clean line is not re-encoded
+at all; a repair keeps the exact sample count and restores the original
+dialogue level, and is rolled back if it does not measurably improve the file.
+The run summary is logged (`Voice check: 2 of 5 lines cleaned (noise ×2)`) and
+written to `work/audio/voice_check.json`.
+
+Tune it with `CSP_VOICE_NOISE_CHECK=0` (off), `CSP_VOICE_NOISE_FLOOR` (dB),
+`CSP_VOICE_HUM` (dB), `CSP_VOICE_DC` and `CSP_VOICE_CLIP`. To check or clean an
+existing workdir by hand:
+
+```powershell
+.\.venv\Scripts\python.exe -m src.audio_qc output\dashboard_story_work\audio
+```
+
 ---
 
 ## Subtitles
@@ -755,6 +782,7 @@ cartoon-story-pipeline/
     voice_engine.py       XTTS/Kokoro/SAPI routing, emotion styling
     lipsync_engine.py     Rhubarb + energy fallback
     production.py         TTS/viseme orchestration and scene timing
+    audio_qc.py           voiceover check: hiss/hum/DC repair, clip report
     timeline.py           dataclasses for timed clips/scenes
     animator.py           1080p puppet renderer + FFmpeg pipe
     audio_mixer.py        mood BGM, ambience, ducking, dialogue panning, SFX

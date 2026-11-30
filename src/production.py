@@ -7,6 +7,7 @@ from pathlib import Path
 import soundfile as sf
 
 from . import config
+from .audio_qc import check_and_clean, summarise
 from .lipsync_engine import LipSyncEngine
 from .schemas import CharacterPlacement, Storyboard
 from .props import attach_props, layout_props, make_room_for_props
@@ -142,6 +143,7 @@ def build_timeline(
 
     scenes: list[SceneTimeline] = []
     voice_manifest: dict[str, dict] = {}
+    voice_checks: list[dict] = []
 
     # Re-synthesise when the voice chain changes; the cached lines and viseme
     # files would otherwise keep the old (duller / mistimed) audio.
@@ -214,6 +216,8 @@ def build_timeline(
                 )
                 engine_used = narrator_profile.get("voice_engine", "auto")
 
+            voice_checks.append(check_and_clean(wav_path, logger=logger))
+
             start = current + 0.15
             end = start + duration
             current = end + 0.45
@@ -278,6 +282,12 @@ def build_timeline(
                 duration = float(info.frames) / float(info.samplerate or 1)
                 voice_used = profile.get("voice_hi" if storyboard.language == "hi" else "voice_en", "")
                 engine_used = profile.get("voice_engine", "auto")
+
+            qc = check_and_clean(wav_path, logger=logger)
+            voice_checks.append(qc)
+            if qc.get("status") == "cleaned" and not force:
+                # The cues were mined from the noisy take; let analyze rebuild.
+                json_path.unlink(missing_ok=True)
 
             cues_data = lipsync_engine.analyze(
                 wav_path,
@@ -426,6 +436,23 @@ def build_timeline(
     }
     save_json(output_dir / "timeline.json", manifest)
     save_json(output_dir / "voice_manifest.json", voice_manifest)
+    if config.VOICE_NOISE_CHECK and voice_checks:
+        summary = summarise(voice_checks)
+        save_json(audio_dir / "voice_check.json", summary)
+        if summary["cleaned"]:
+            detail = " · ".join(
+                f"{name} ×{count}" for name, count in sorted(summary["issues"].items())
+            )
+            logger.info(
+                "Voice check: %d of %d lines cleaned (%s)",
+                summary["cleaned"],
+                summary["checked"],
+                detail,
+            )
+        else:
+            logger.info("Voice check: %d lines, no noise found", summary["checked"])
+    elif not config.VOICE_NOISE_CHECK:
+        logger.info("Voice check: off (CSP_VOICE_NOISE_CHECK=0)")
     logger.info(
         "Timeline ready: %.2fs across %d scenes",
         timeline.total_duration,
