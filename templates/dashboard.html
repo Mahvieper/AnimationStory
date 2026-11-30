@@ -748,6 +748,16 @@
                 <span class="txt"><b>AI backgrounds</b><span>Paint each scene locally in ComfyUI</span></span>
               </label>
               <label class="toggle">
+                <input type="checkbox" id="ai_char" checked>
+                <span class="sw"></span>
+                <span class="txt"><b>AI characters (3/4 sheets)</b><span>ComfyUI sheet sliced into body, head, eyes, mouths and arms; off = hand-drawn fronts</span></span>
+              </label>
+              <label class="toggle">
+                <input type="checkbox" id="ai_repaint" checked>
+                <span class="sw"></span>
+                <span class="txt"><b>Repaint hand-drawn cast</b><span>Replace existing 0° rigs with 3/4 sheets; old art is backed up under output/character_backups</span></span>
+              </label>
+              <label class="toggle">
                 <input type="checkbox" id="xtts" checked>
                 <span class="sw"></span>
                 <span class="txt"><b>Natural voices</b><span>Cloned Hindi cast; off = Kokoro fallback</span></span>
@@ -1849,6 +1859,15 @@
   }
 
   /* ---------------------------------------------------------------- saving */
+  function syncAiCharToggles() {
+    const on = $("#ai_char").checked;
+    const repaint = $("#ai_repaint");
+    if (!repaint) return;
+    repaint.disabled = !on;
+    const toggle = repaint.closest(".toggle");
+    if (toggle) toggle.style.opacity = on ? 1 : 0.45;
+  }
+
   function saveState() {
     try {
       const data = {
@@ -1860,6 +1879,8 @@
         auto: $("#auto").checked,
         captions: $("#captions").checked,
         ai_bg: $("#ai_bg").checked,
+        ai_char: $("#ai_char").checked,
+        ai_repaint: $("#ai_repaint").checked,
         xtts: $("#xtts").checked,
         autoCast: $("#autoCast").checked,
         storytime: $("#storytime").checked,
@@ -1905,6 +1926,9 @@
     $("#targetAuto").checked = !!data.targetAuto;
     if (typeof data.captions === "boolean") $("#captions").checked = data.captions;
     if (typeof data.ai_bg === "boolean") $("#ai_bg").checked = data.ai_bg;
+    if (typeof data.ai_char === "boolean") $("#ai_char").checked = data.ai_char;
+    if (typeof data.ai_repaint === "boolean") $("#ai_repaint").checked = data.ai_repaint;
+    syncAiCharToggles();
     if (typeof data.xtts === "boolean") $("#xtts").checked = data.xtts;
     if (typeof data.autoCast === "boolean") $("#autoCast").checked = data.autoCast;
     if (typeof data.storytime === "boolean") $("#storytime").checked = data.storytime;
@@ -2029,6 +2053,8 @@
       style: $("#style").value.trim(),
       captions: $("#captions").checked,
       ai_backgrounds: $("#ai_bg").checked,
+      ai_characters: $("#ai_char").checked,
+      repaint_characters: $("#ai_char").checked && $("#ai_repaint").checked,
       use_xtts: $("#xtts").checked,
       storytime: $("#storytime").checked,
       narrate: $("#narrate").checked,
@@ -2471,6 +2497,13 @@
         evt.returnValue = "";
       }
     });
+
+    $("#ai_char").addEventListener("change", () => {
+      syncAiCharToggles();
+      saveState();
+    });
+    $("#ai_repaint").addEventListener("change", saveState);
+    syncAiCharToggles();
   }
 
   /* ------------------------------------------------------------------ boot */

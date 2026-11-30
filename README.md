@@ -427,11 +427,17 @@ character from a sentence and slice it into the same rig format:
 .\\.venv\\Scripts\\python.exe -m src.comfy_characters --self-test
 ```
 
-Enable it for normal casting with `CSP_AI_CHARACTERS=1` (the dashboard picks it
-up too) or `--ai` on the factory CLI; it stays opt-in so auto-cast remains
-instant and offline without a GPU. When generation fails, or the sheet breaks
-the rig contract, the factory falls back to the drawn rig unless `--ai-strict`
-(`ai_strict=True`) is set.
+Enable it for normal casting with `CSP_AI_CHARACTERS=1`, with
+`--ai-characters` on the film CLI, or with the **AI characters (3/4 sheets)**
+toggle in the dashboard. It stays opt-in so a machine without a GPU can still
+draw instantly. When generation fails, or the sheet breaks the rig contract,
+the factory falls back to the drawn rig unless `ai_strict=True`.
+
+Existing rigs are reused by name, so an earlier hand-drawn cast keeps its
+frontal art even when AI is on. Pass `--repaint-characters` (or keep **Repaint
+hand-drawn cast** ticked in the dashboard) to replace those rigs with 3/4
+sheets; the old folder is copied to `output/character_backups/<name>-<stamp>`
+first.
 
 How a sheet becomes a rig:
 

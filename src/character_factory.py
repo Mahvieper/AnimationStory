@@ -30,6 +30,8 @@ import argparse
 import json
 import random
 import re
+import shutil
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -456,6 +458,22 @@ def list_characters() -> list[dict]:
     return list(_rig_rows().values())
 
 
+def _backup_rig(out_dir: Path, name: str) -> Path | None:
+    """Copy a hand-drawn rig out of harm's way before an AI repaint."""
+    if not (out_dir / "rig.json").is_file():
+        return None
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    dest = config.OUTPUT_DIR / "character_backups" / f"{name}-{stamp}"
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(out_dir, dest)
+        get_logger().info("Backed up %s rig to %s", name, dest)
+        return dest
+    except OSError as exc:
+        get_logger().warning("Could not back up %s rig: %s", name, exc)
+        return None
+
+
 def create_character(
     display_name: str,
     description: str = "",
@@ -508,6 +526,8 @@ def create_character(
     )
     out_dir = config.CHARACTERS_DIR / requested
     want_ai = bool(prefer_ai) or bool(ai_sheet) or (prefer_ai is None and config.AI_CHARACTERS)
+    if want_ai and (force or description_changed) and ours and not ours.get("ai_generated"):
+        _backup_rig(out_dir, requested)
     rig_path = None
     if want_ai:
         try:

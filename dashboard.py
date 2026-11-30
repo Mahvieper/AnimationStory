@@ -380,6 +380,12 @@ class Job:
             cmd.append("--force")
         if payload.get("storytime"):
             cmd.append("--storytime")
+        ai_characters = bool(payload.get("ai_characters"))
+        repaint_characters = bool(payload.get("repaint_characters")) and ai_characters
+        if ai_characters:
+            cmd.append("--ai-characters")
+        if repaint_characters:
+            cmd.append("--repaint-characters")
         if payload.get("narrate", True) is False:
             cmd.append("--no-narration")
         encoder = payload.get("encoder")
@@ -473,6 +479,8 @@ class Job:
                 "cast": payload.get("cast"),
                 "captions": payload.get("captions", True),
                 "preview_only": preview_only,
+                "ai_characters": ai_characters,
+                "repaint_characters": repaint_characters,
                 "auto_publish": auto_publish,
                 "youtube_privacy": youtube_privacy,
             }

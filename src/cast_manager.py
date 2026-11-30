@@ -213,6 +213,8 @@ def _create_missing(
     rows: dict[str, dict],
     *,
     create_rigs: bool,
+    prefer_ai: bool | None = None,
+    rebuild_non_ai: bool = False,
 ) -> tuple[list[CastMember], list[str], list[str]]:
     logger = get_logger()
     from .character_factory import create_character
@@ -220,9 +222,21 @@ def _create_missing(
     created: list[str] = []
     reused: list[str] = []
     for member in members:
+        repaint = False
         if member.name in rows:
-            reused.append(member.name)
-            continue
+            rig = rows[member.name] or {}
+            # A hand-drawn rig stays frontal (0°).  When the run asks for AI
+            # sheets, optionally repaint it so the cast matches the 3/4 style.
+            repaint = bool(
+                rebuild_non_ai
+                and create_rigs
+                and prefer_ai is not False
+                and not rig.get("ai_generated")
+            )
+            if not repaint:
+                reused.append(member.name)
+                continue
+            logger.info("Repainting %s as a ComfyUI 3/4 sheet", member.name)
         if not create_rigs:
             continue
         description = member.description or (
@@ -239,6 +253,8 @@ def _create_missing(
                 age=voice_bank.normalize_age(
                     member.age, description, member.display_name
                 ),
+                force=repaint,
+                prefer_ai=prefer_ai,
             )
         except Exception as exc:  # noqa: BLE001
             logger.warning("Could not create character %s: %s", member.name, exc)
@@ -275,13 +291,19 @@ def prepare_cast(
     storyboard: Storyboard,
     *,
     create_rigs: bool = True,
+    prefer_ai: bool | None = None,
+    rebuild_non_ai: bool = False,
 ) -> dict:
     """Create rigs, normalise names and assign a distinct voice per character."""
     logger = get_logger()
     rows = _rig_rows()
     members = _collect_members(storyboard, rows)
     members, created, reused = _create_missing(
-        members, rows, create_rigs=create_rigs
+        members,
+        rows,
+        create_rigs=create_rigs,
+        prefer_ai=prefer_ai,
+        rebuild_non_ai=rebuild_non_ai,
     )
     if not members:
         return {"cast": [], "created": [], "reused": [], "voices": {}}

@@ -199,6 +199,19 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--no-assets", action="store_true", help="Do not auto-generate art")
     parser.add_argument(
+        "--ai-characters",
+        action="store_true",
+        help="Paint new cast members in ComfyUI as 3/4-view sheets and slice them",
+    )
+    parser.add_argument(
+        "--repaint-characters",
+        action="store_true",
+        help=(
+            "Regenerate cast rigs that were hand-drawn as ComfyUI 3/4-view sheets "
+            "(implies --ai-characters; old rigs are backed up under output/character_backups)"
+        ),
+    )
+    parser.add_argument(
         "--no-ai-backgrounds",
         action="store_true",
         help="Skip ComfyUI background generation and use drawn plates",
@@ -278,6 +291,14 @@ def run(args: argparse.Namespace) -> int:
     if args.no_xtts:
         config.TTS_MODE = "kokoro"
 
+    repaint_cast = bool(getattr(args, "repaint_characters", False))
+    if getattr(args, "ai_characters", False) or repaint_cast:
+        config.AI_CHARACTERS = True
+        logger.info(
+            "AI character sheets: on%s",
+            " (repainting hand-drawn rigs)" if repaint_cast else " (new rigs only)",
+        )
+
     if not args.no_assets:
         from src.asset_generator import generate_all
 
@@ -303,7 +324,12 @@ def run(args: argparse.Namespace) -> int:
     logger.info("Story: %s [%s]", storyboard.title, storyboard.language)
 
     # Dynamic cast: draw any new villager and give every character a unique voice.
-    cast_info = prepare_cast(storyboard, create_rigs=not args.no_assets)
+    cast_info = prepare_cast(
+        storyboard,
+        create_rigs=not args.no_assets,
+        prefer_ai=True if (config.AI_CHARACTERS or repaint_cast) else None,
+        rebuild_non_ai=repaint_cast,
+    )
     cast_names = [m.name for m in storyboard.cast]
     logger.info(
         "Cast (%d): %s",
