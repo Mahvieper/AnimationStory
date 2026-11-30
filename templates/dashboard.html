@@ -2079,7 +2079,7 @@
       const data = await res.json();
       const videos = data.videos || [];
       const key = videos.map((v) =>
-        `${v.id}:${v.bytes}:${v.created}:${v.published}`).join("|");
+        `${v.id}:${v.bytes}:${v.mtime}:${v.published}`).join("|");
       if (!force && key === state.videosKey) return;
       state.videosKey = key;
       state.videos = videos;

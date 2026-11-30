@@ -427,6 +427,10 @@
       const fresh = (data.sets || []).map((set) => ({ ...set, uid: token() }));
       state.sets = keep ? state.sets.concat(fresh) : fresh;
       state.source = data.source || "";
+      if (!keep) {
+        state.finalized = null;
+        $("#successBox").innerHTML = "";
+      }
       if (!keep || !allPicked()) {
         state.selection = {
           title: keep && state.selection.title >= 0 ? state.selection.title : 0,

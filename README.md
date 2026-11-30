@@ -143,10 +143,24 @@ deterministic fallback all follow that selection.
 
 While a job runs the dashboard streams `main.py`'s log, shows stage, percent,
 ETA, scene and frame counters, and keeps working if you reload the page. It
-has start/stop buttons (stop kills the child process tree), then plays the
-finished MP4 in place, links the download, lists the manifest and shows one
-still per scene. Form state is remembered in `localStorage`; the server binds
-to `127.0.0.1` and only serves files under `output/` and `stories/`.
+has start/stop buttons (stop kills the child process tree). **Results** lists
+every finished film found in `output/` plus each new render, with an inline
+player, a download link, **Publish** and **Delete**. Delete removes the MP4,
+its manifest, workdir (renders, audio, backgrounds, cues, stills), voice
+snapshot, any publish package and related logs, so a bad experiment leaves no
+trace. Form state is remembered in `localStorage`; the server binds to
+`127.0.0.1` and only serves files under `output/` and `stories/`.
+
+**Publish** opens `/publish?video=<id>` in a new page. It asks the writer for
+five YouTube packages — a viral title, a warm description with hashtags, and
+a thumbnail headline + hook — and composes a 1280×720 thumbnail preview for
+each set from the film's own art. **Generate 5 more** appends another batch;
+title, description and thumbnail can each be taken from a different set;
+**Auto pick** compares every field and selects the strongest combination;
+**Finalize publishing** writes `output/publish/<id>/publish.json`, `title.txt`,
+`description.txt` and `thumbnail.jpg`. Text comes from Gemini when configured
+and falls back to house-style templates offline; nothing is uploaded
+automatically.
 
 ### Examples
 

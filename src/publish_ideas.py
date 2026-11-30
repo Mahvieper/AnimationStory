@@ -12,7 +12,6 @@ a machine with no key and no local model.
 from __future__ import annotations
 
 import hashlib
-import json
 import math
 import re
 from pathlib import Path
@@ -414,9 +413,7 @@ def _fit_headline(text: str, max_width: int, max_lines: int = 3) -> tuple[list[s
     font = str(font_for(text))
     for size in range(104, 40, -4):
         lines = wrap_text(text, font, size, max_width)
-        if len(lines) <= max_lines and all(
-            wrap_text(line, font, size, max_width) == [line] for line in lines
-        ):
+        if len(lines) <= max_lines:
             return lines, size
     return wrap_text(text, font, 44, max_width)[:max_lines], 44
 

@@ -721,16 +721,23 @@ def _video_summaries() -> list[dict]:
         if not output.is_file():
             continue
         thumb = row.get("thumbnail") or ""
+        try:
+            size = output.stat().st_size
+            mtime = output.stat().st_mtime
+        except OSError:
+            continue
+        manifest = _read_json(output.with_suffix(".manifest.json"))
         rows.append(
             {
                 "id": row.get("id"),
                 "name": row.get("name") or output.name,
-                "title": row.get("title") or output.stem,
-                "language": row.get("language") or "",
-                "duration": row.get("duration") or 0,
-                "scenes": row.get("scenes") or 0,
-                "bytes": row.get("bytes") or output.stat().st_size,
-                "created": row.get("created") or output.stat().st_mtime,
+                "title": str(manifest.get("title") or row.get("title") or output.stem),
+                "language": str(manifest.get("language") or row.get("language") or ""),
+                "duration": float(manifest.get("duration") or row.get("duration") or 0),
+                "scenes": int(manifest.get("scenes") or row.get("scenes") or 0),
+                "bytes": size,
+                "created": row.get("created") or mtime,
+                "mtime": mtime,
                 "published": bool(row.get("published")),
                 "url": f"/files/{_rel(output)}",
                 "thumb_url": f"/files/{thumb}" if thumb else "",
