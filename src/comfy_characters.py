@@ -802,11 +802,14 @@ def _head_layer(
     else:
         centre, face_top, face_bottom, face_width, skin = face
 
-    # The skin blob stops at a moustache or beard, so the chin sits lower than
-    # the blob's bottom edge; extend by a fixed fraction of the face height.
+    # The skin blob stops at a moustache, beard or the lip shadow, so the chin
+    # sits lower than the blob's bottom edge.  A beard hides much more of the
+    # jaw than a clean-shaven face, so extend it further there; overshooting on
+    # a bare face pushes the mouth down onto the chin.
+    extension = 0.45 if str(spec.beard_style).lower() in {"moustache", "elder"} else 0.28
     chin_y = min(
         HEAD_BOTTOM_IN_BOX - max(20, int(round(0.09 * content_h))),
-        face_bottom + int(round(0.45 * max(1, face_bottom - face_top))),
+        face_bottom + int(round(extension * max(1, face_bottom - face_top))),
     )
 
     hair = _median_colour(
@@ -832,6 +835,7 @@ def _head_layer(
         content_top,
         content_h,
         bearded=str(spec.beard_style).lower() in {"moustache", "elder"},
+        chin_y=chin_y,
     )
     if marks is not None:
         if marks.get("patch") is not None:
@@ -1042,6 +1046,58 @@ def _pair_eyes(
     return sorted([best[1], best[2]], key=lambda eye: eye[0])
 
 
+def _find_mouth_line(
+    alpha: np.ndarray,
+    val: np.ndarray,
+    eye_cx: float,
+    top_y: int,
+    chin_y: int,
+    face_w: float,
+) -> tuple[float, float, int, int] | None:
+    """Find the painted smile line between ``top_y`` and the chin.
+
+    The lip line is far darker than skin, and it is the only wide, thin,
+    horizontally centred dark shape in that band — hair is wider, the nostrils
+    are narrower, the eyes are higher.  Proportions alone got this wrong on
+    every generated face, so the drawn smile wins when present.  On a bearded
+    face ``top_y`` is pushed below the moustache: its top shadow is dark too
+    and would otherwise drag the mouth back up under the nose.
+    """
+    x0 = int(max(0, eye_cx - 0.30 * face_w))
+    x1 = int(min(HEAD_SIZE, eye_cx + 0.30 * face_w))
+    y0 = int(max(0, top_y + 3))
+    y1 = int(min(HEAD_SIZE, chin_y + 0.02 * max(1.0, chin_y - top_y)))
+    if x1 - x0 < 20 or y1 - y0 < 8:
+        return None
+    dark = ((alpha > 0) & (val < 0.32)).astype(np.uint8)
+    dark[:y0] = 0
+    dark[y1:] = 0
+    dark[:, :x0] = 0
+    dark[:, x1:] = 0
+    dark = cv2.morphologyEx(dark, cv2.MORPH_CLOSE, np.ones((3, 5), np.uint8))
+    count, _labels, stats, centroids = cv2.connectedComponentsWithStats(dark, 8)
+    best: tuple[float, float, float, int, int] | None = None
+    for index in range(1, count):
+        x, y, w, h, area = stats[index]
+        if area < 18 or w < 14:
+            continue
+        if w > 0.40 * face_w:
+            continue
+        if h > max(14.0, 0.15 * (y1 - y0)):
+            continue
+        if w / float(max(h, 1)) < 1.8:
+            continue
+        cx, cy = float(centroids[index][0]), float(centroids[index][1])
+        if abs(cx - eye_cx) > 0.20 * face_w:
+            continue
+        score = float(w) - 0.8 * abs(cx - eye_cx)
+        if best is None or score > best[0]:
+            best = (score, cx, cy, int(w), int(h))
+    if best is None:
+        return None
+    return best[1], best[2], best[3], best[4]
+
+
 def _detect_face_marks(
     head: Image.Image,
     face: tuple[float, int, int, int, str],
@@ -1049,6 +1105,7 @@ def _detect_face_marks(
     content_h: int,
     *,
     bearded: bool = False,
+    chin_y: int | None = None,
 ) -> dict | None:
     """Locate the eyes and mouth the model actually drew.
 
@@ -1142,24 +1199,32 @@ def _detect_face_marks(
     eye_y = (eyes[0][1] + eyes[1][1]) / 2.0
     eye_cx = (eyes[0][0] + eyes[1][0]) / 2.0
 
-    # The skin blob's bottom is the chin on a clean-shaven face.  Under a beard
-    # or moustache it stops early, so it is extended by part of the face height.
-    silhouette_chin = HEAD_BOTTOM_IN_BOX - int(round(0.10 * content_h))
-    lowest_chin = HEAD_BOTTOM_IN_BOX - int(round(0.02 * content_h))
-    chin_y = silhouette_chin
-    if face_bottom >= eye_y + 0.14 * content_h:
-        if bearded:
-            chin_y = face_bottom + int(round(0.45 * max(1, face_bottom - face_top)))
-        else:
-            chin_y = face_bottom + int(round(0.03 * content_h))
-    chin_y = int(min(chin_y, lowest_chin))
+    # Prefer the caller's chin: _head_layer extends it under beards and stops
+    # it above the collar, which the skin blob alone gets wrong (the blob can
+    # end at the lips, which used to drag the mouth up onto the nose).
+    if chin_y is None:
+        silhouette_chin = HEAD_BOTTOM_IN_BOX - int(round(0.10 * content_h))
+        lowest_chin = HEAD_BOTTOM_IN_BOX - int(round(0.02 * content_h))
+        chin_y = silhouette_chin
+        if face_bottom >= eye_y + 0.14 * content_h:
+            if bearded:
+                chin_y = face_bottom + int(round(0.45 * max(1, face_bottom - face_top)))
+            else:
+                chin_y = face_bottom + int(round(0.03 * content_h))
+        chin_y = int(min(chin_y, lowest_chin))
+    chin_y = int(chin_y)
     face_h = max(48.0, chin_y - eye_y)
     face_w = float(max(eye_gap * 1.9, 120.0))
 
-    mouth_y = eye_y + 0.60 * face_h
-    mouth_w = float(max(46, min(84, eye_gap * 0.70)))
-    # The nose sits between the eyes and the mouth; keep every viseme below it.
-    nose_y = int(round(eye_y + 0.44 * face_h))
+    # The nose sits between the eyes and the mouth.  The closed-lip seam is
+    # about 42% of the way from the nostril line down to the chin; the old
+    # 0.60-of-eye-to-chin guess sat too high, so wide visemes opened upward
+    # into the nose.  Derive it from the nose and chin instead.
+    nose_y = int(round(eye_y + 0.40 * face_h))
+    mouth_y = nose_y + 0.42 * max(1.0, chin_y - nose_y)
+    mouth_y = min(mouth_y, chin_y - 0.08 * face_h)
+    mouth_y = max(mouth_y, eye_y + 0.50 * face_h)
+    mouth_w = float(max(50, min(92, eye_gap * 0.80)))
 
     moustache = None
     if bearded:
@@ -1171,6 +1236,21 @@ def _detect_face_marks(
             mouth_y = max(mouth_y, found[1] + 3)
     mouth_y = min(mouth_y, chin_y - 0.06 * face_h)
     mouth_y = max(mouth_y, eye_y + 0.34 * face_h)
+
+    # The model's own smile line beats any proportion guess.  On a bearded face
+    # start the search below the moustache, where the real mouth gap is.
+    line_floor = nose_y + (
+        (0.50 if bearded else 0.0) * max(1.0, chin_y - nose_y)
+    )
+    line_anchor = _find_mouth_line(
+        alpha, val, eye_cx, int(round(line_floor)), chin_y, face_w
+    )
+    if line_anchor is not None:
+        mouth_y = line_anchor[1]
+        growth = 1.22 if bearded else 1.45
+        mouth_w = float(max(48, min(92, line_anchor[2] * growth)))
+        mouth_y = min(mouth_y, chin_y - 0.05 * face_h)
+        mouth_y = max(mouth_y, eye_y + 0.30 * face_h)
 
     # A drawn grin leaves white teeth between dark lips.  A white moustache or
     # beard is also bright, so a candidate must be a single wide blob centred
@@ -1214,20 +1294,42 @@ def _detect_face_marks(
 
     patch = None
     erase = False
+    mouth_cx = eye_cx if line_anchor is None else line_anchor[0]
+    if line_anchor is not None and bearded:
+        # A bearded face's dark gap runs between two moustache curls, so its
+        # centroid pulls sideways; keep it closer to the face's centre axis.
+        mouth_cx = 0.5 * (line_anchor[0] + eye_cx)
     if grin is not None:
         _area, tw, th, _index, tx, ty = grin
-        mouth_w = float(max(44, min(96, int(round(tw * 1.35)))))
-        mouth_y = ty + th * 0.10
-        patch = (tx, ty, tw * 0.85 + 8.0, th * 1.05 + 8.0)
+        mouth_w = float(max(mouth_w, min(96, int(round(tw * 1.25)))))
+        # On a 3/4 head the painted mouth is not on the eye midpoint, so follow
+        # the grin horizontally.  Vertically keep the nose-to-chin anchor: the
+        # teeth centroid is the middle of the old grin, not the lip seam, and
+        # trusting it would lift the mouth again.
+        mouth_cx = tx
+        grin_seam = ty + th * 0.55
+        if abs(grin_seam - mouth_y) <= 0.10 * face_h:
+            mouth_y = grin_seam
+        # The painted grin is wider than its white teeth strip, so size the
+        # skin patch from the finished mouth width.  Otherwise the old smile
+        # corners survive as tiny dark hooks beside the new mouth.
+        patch = (mouth_cx, mouth_y, mouth_w * 0.75, max(10.0, mouth_w * 0.22))
         erase = True
         # The grin's own outline would come back with the moustache mask.
         moustache = None
+    elif not bearded or moustache is not None:
+        # Closed-mouth models leave no white teeth to detect, but they still
+        # painted a smile.  If it is not erased, its upturned corners peek out
+        # beside every open viseme.  Bearded faces are only patched when the
+        # moustache layer is available to composite back over the mouths.
+        erase = True
+        patch = (mouth_cx, mouth_y, mouth_w * 0.75, max(10.0, mouth_w * 0.22))
 
     return {
         "eyes": [(e[0], e[1], e[2], e[3]) for e in eyes],
         "eye_cx": eye_cx,
         "eye_y": eye_y,
-        "mouth": (eye_cx, mouth_y, mouth_w),
+        "mouth": (mouth_cx, mouth_y, mouth_w),
         "nose_y": nose_y,
         "moustache": moustache[0] if moustache is not None else None,
         "patch": patch,
@@ -1238,33 +1340,52 @@ def _detect_face_marks(
 def _patch_mouth(
     head: Image.Image, patch: tuple[float, float, float, float], skin: str
 ) -> None:
-    """Feathered skin over a drawn grin, so the mouth layers own the mouth."""
-    cx, cy, rx, ry = patch
-    mask = Image.new("L", (HEAD_SIZE, HEAD_SIZE), 0)
-    ImageDraw.Draw(mask).ellipse((cx - rx, cy - ry, cx + rx, cy + ry), fill=255)
-    mask = mask.filter(ImageFilter.GaussianBlur(3.0))
-    mask = ImageChops.multiply(
-        mask, head.getchannel("A").filter(ImageFilter.GaussianBlur(2.0))
-    )
+    """Soft skin pad over a drawn mouth, so the mouth layers own the mouth.
 
-    # Match the skin around the mouth rather than the whole-face median: a
-    # shaded jaw or a beard edge would otherwise leave a pale oval.
+    A flat colour never matches a shaded jaw, so the tone is sampled from the
+    lit cheeks beside the mouth and painted through a rounded-rectangle mask:
+    the thin smile line and its upturned corners are gone, the cheek shading
+    survives, and the feathered edge leaves no visible oval.
+    """
+    cx, cy, rx, ry = patch
     arr = np.array(head)
     ys, xs = np.mgrid[0:HEAD_SIZE, 0:HEAD_SIZE]
-    inside = ((xs - cx) / max(rx, 1.0)) ** 2 + ((ys - cy) / max(ry, 1.0)) ** 2 <= 1.0
-    ring = (
-        (arr[..., 3] > 200)
-        & ~inside
-        & (np.abs(xs - cx) < rx * 1.9)
-        & (np.abs(ys - cy) < ry * 1.9)
-    )
-    colours = arr[..., :3][ring]
+    dx = np.abs(xs - cx) / max(rx, 1.0)
+    dy = np.abs(ys - cy) / max(ry, 1.0)
+    # Rounded-rectangle falloff: a plain ellipse misses the upturned corners
+    # of a smile, a hard box leaves a visible edge.
+    radius = (dx ** 4 + dy ** 4) ** 0.25
+    mask = np.clip((1.0 - radius) / 0.30, 0.0, 1.0) ** 1.3
+    mask *= (arr[..., 3] > 200).astype(np.float32)
+    mask_image = Image.fromarray((mask * 255.0).astype(np.uint8), "L")
+
+    # Sample the cheeks on either side of the mouth, at the same height, so the
+    # fill carries the lit skin tone instead of the shadow under the lower lip
+    # or the dark hair at the face edge.  Bias to the brighter cheek.
+    skin_rgb = np.array(_hex_to_rgb(skin), dtype=np.float32)
+    samples = []
+    for side in (-1.0, 1.0):
+        x0 = int(round(cx + side * (rx + 7)))
+        y0, y1 = int(round(cy - ry)), int(round(cy + ry))
+        xa, xb = max(0, x0 - 7), min(HEAD_SIZE, x0 + 8)
+        window = arr[max(0, y0):max(0, y1), xa:xb]
+        if window.size:
+            colours = window[..., :3][window[..., 3] > 200].astype(np.float32)
+            if colours.size:
+                keep = colours[np.linalg.norm(colours - skin_rgb, axis=1) < 70.0]
+                if keep.shape[0] >= 12:
+                    samples.append(keep)
     fill_colour = skin
-    if colours.size >= 60:
-        fill_colour = _rgb_to_hex(np.percentile(colours, 55, axis=0))
+    if samples:
+        pooled = np.concatenate(samples, axis=0)
+        brightness = pooled.mean(axis=1)
+        cut = np.percentile(brightness, 62)
+        lit = pooled[brightness >= cut]
+        if lit.shape[0] >= 10:
+            fill_colour = _rgb_to_hex(np.median(lit, axis=0))
 
     fill = Image.new("RGBA", (HEAD_SIZE, HEAD_SIZE), (*_hex_to_rgb(fill_colour), 255))
-    fill.putalpha(mask)
+    fill.putalpha(mask_image)
     head.alpha_composite(fill)
 
 
@@ -1363,7 +1484,7 @@ def _model_mouths(
         eye="#2B1A12",
     )
     mx, my, mouth_w = marks["mouth"]
-    scale = max(0.55, min(1.05, mouth_w / 68.0))
+    scale = max(0.60, min(1.20, mouth_w / 70.0))
     moustache = marks.get("moustache")
     erase = bool(marks.get("erase_mouth"))
     # Visemes are drawn around the neutral centre and tall ones (D/H) grow in

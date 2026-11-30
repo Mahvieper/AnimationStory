@@ -465,80 +465,142 @@ def draw_eyes(spec: CharacterSpec, closed: bool) -> Image.Image:
 MOUTH_SHAPES = ("A", "B", "C", "D", "E", "F", "G", "H", "X")
 
 
+# The nine Preston Blair visemes, rebuilt so they read at puppet scale:
+# a single soft opening, a thin lip rim instead of a fat ring, a rounded
+# dental arch instead of a white rectangle, and a quiet lower-lip accent.
+# ``cy`` is the closed-lip seam, not the middle of the opening, so every
+# shape keeps its upper lip on the same line and only the jaw drops.
 def draw_mouth(spec: CharacterSpec, shape: str) -> Image.Image:
     c = Canvas(HEAD_SIZE, HEAD_SIZE, scale=2)
     cx, cy = 240, 352
     lip = spec.lip
-    lip_light = shade(lip, 1.18)
-    lip_dark = shade(lip, 0.72)
-    interior = "#3A0F12"
-    teeth = "#F7F1E1"
-    tongue = "#C96A6A"
+    lip_light = shade(lip, 1.16)
+    lip_dark = shade(lip, 0.62)
+    interior = "#3B1013"
+    teeth = "#EADCC1"
+    teeth_shadow = rgba("#B79E76", 175)
+    tongue = "#A84A50"
+    tongue_light = rgba("#C97A7A", 200)
+    lip_line = rgba(lip_dark, 235)
 
-    def lips(width: float, height: float) -> None:
+    # Upper lip stays put; the opening always starts on the same line.
+    TOP = cy - 8
+
+    def opening(width: float, height: float, *, top: float = TOP) -> tuple[float, float, float, float]:
+        box = (cx - width / 2.0, top, cx + width / 2.0, top + height)
+        c.ellipse(box, fill=interior)
+        return box
+
+    def teeth_arch(box: tuple[float, float, float, float], *, depth: float = 0.26, inset: float = 0.34) -> None:
+        """Upper dental arch sitting just under the lip, gum line curved."""
+        x0, y0, x1, y1 = box
+        w, h = x1 - x0, y1 - y0
+        arch_h = max(2.5, h * depth)
+        top = y0 + 2.5
+        arch = (cx - w * inset, top, cx + w * inset, top + 2.0 * arch_h)
+        c.pieslice(arch, 180, 360, fill=teeth)
+        # A dark lip shadow above the teeth and a soft biting edge below.
+        c.arc(
+            (arch[0], arch[1] - 2.0, arch[2], arch[1] + 4.0),
+            200,
+            340,
+            fill=rgba(lip_dark, 150),
+            width=2.0,
+        )
+        c.line(
+            [(arch[0] + 2, top + arch_h), (arch[2] - 2, top + arch_h)],
+            fill=teeth_shadow,
+            width=1.3,
+        )
+        # Two faint gaps read as a row of teeth without drawing every tooth.
+        for offset in (-0.16, 0.16):
+            x = cx + w * offset
+            c.line(
+                [(x, top + arch_h * 0.18), (x, top + arch_h * 0.82)],
+                fill=rgba("#C9B48F", 90),
+                width=1.0,
+            )
+
+    def tongue_pad(box: tuple[float, float, float, float], *, spread: float = 0.40, rise: float = 0.36) -> None:
+        x0, y0, x1, y1 = box
+        w, h = x1 - x0, y1 - y0
         c.ellipse(
-            (cx - width / 2, cy - height / 2, cx + width / 2, cy + height / 2),
-            fill=lip,
-            outline=lip_dark,
-            width=2,
+            (cx - w * spread / 2.0, y1 - h * rise, cx + w * spread / 2.0, y1 - h * 0.03),
+            fill=tongue,
+        )
+        c.ellipse(
+            (cx - w * spread * 0.28, y1 - h * rise * 0.72, cx + w * spread * 0.28, y1 - h * 0.10),
+            fill=tongue_light,
+        )
+
+    def rim(box: tuple[float, float, float, float], width: float = 2.6) -> None:
+        c.ellipse(box, outline=lip_line, width=width)
+
+    def lower_lip(box: tuple[float, float, float, float], *, drop: float = 4.0) -> None:
+        x0, y0, x1, y1 = box
+        w = x1 - x0
+        c.arc(
+            (x0 + w * 0.12, y0 + (y1 - y0) * 0.30 + drop, x1 - w * 0.12, y1 + drop),
+            18,
+            162,
+            fill=rgba(lip_light, 165),
+            width=3.0,
         )
 
     if shape in ("A", "X"):
-        # Closed, gently smiling
-        c.polygon(
-            [
-                (cx - 34, cy - 3),
-                (cx - 18, cy - 9),
-                (cx, cy - 4),
-                (cx + 18, cy - 9),
-                (cx + 34, cy - 3),
-                (cx + 18, cy + 3),
-                (cx, cy + 1),
-                (cx - 18, cy + 3),
-            ],
-            fill=lip,
-            outline=lip_dark,
-            width=2,
+        # Closed mouth: a soft lower lip and one clean seam, no mound of art.
+        c.ellipse((cx - 27, cy - 2, cx + 27, cy + 9), fill=rgba(lip_light, 120))
+        lift = 5.0 if shape == "X" else 3.5
+        seam = [
+            (cx - 34, cy - lift * 0.25),
+            (cx - 19, cy - lift),
+            (cx, cy - lift - 1.0),
+            (cx + 19, cy - lift),
+            (cx + 34, cy - lift * 0.25),
+        ]
+        c.line(seam, fill=lip_line, width=3.2)
+        c.line(
+            [(x0, y + 2.0) for x0, y in seam[1:-1]],
+            fill=rgba("#2B0B0D", 110),
+            width=1.2,
         )
-        c.ellipse((cx - 24, cy + 1, cx + 24, cy + 15), fill=lip_light, outline=rgba(lip_dark, 160), width=1)
-        c.line([(cx - 28, cy), (cx + 28, cy)], fill=rgba("#2B0B0D", 220), width=3)
-        if shape == "X":
-            c.line([(cx - 30, cy - 5), (cx - 34, cy - 10)], fill=rgba(lip_dark, 120), width=2)
-            c.line([(cx + 30, cy - 5), (cx + 34, cy - 10)], fill=rgba(lip_dark, 120), width=2)
-    elif shape == "B":
-        lips(48, 22)
-        c.ellipse((cx - 19, cy - 6, cx + 19, cy + 7), fill=interior)
-    elif shape == "C":
-        lips(62, 36)
-        c.ellipse((cx - 26, cy - 12, cx + 26, cy + 13), fill=interior)
-        c.ellipse((cx - 18, cy + 5, cx + 18, cy + 13), fill=tongue)
-    elif shape == "D":
-        lips(76, 56)
-        c.ellipse((cx - 33, cy - 22, cx + 33, cy + 22), fill=interior)
-        c.ellipse((cx - 22, cy + 8, cx + 22, cy + 20), fill=tongue)
-    elif shape == "E":
-        lips(44, 40)
-        c.ellipse((cx - 16, cy - 14, cx + 16, cy + 14), fill=interior)
-    elif shape == "F":
-        lips(76, 44)
-        c.ellipse((cx - 33, cy - 16, cx + 33, cy + 18), fill=interior)
-        c.rect((cx - 27, cy - 16, cx + 27, cy - 3), fill=teeth)
-        c.ellipse((cx - 18, cy + 7, cx + 18, cy + 17), fill=tongue)
-    elif shape == "G":
-        lips(56, 30)
-        c.ellipse((cx - 23, cy - 10, cx + 23, cy + 12), fill=interior)
-        c.rect((cx - 19, cy - 10, cx + 19, cy - 2), fill=teeth)
-    elif shape == "H":
-        lips(82, 62)
-        c.ellipse((cx - 36, cy - 24, cx + 36, cy + 24), fill=interior)
-        c.rect((cx - 30, cy - 24, cx + 30, cy - 8), fill=teeth)
-        c.ellipse((cx - 22, cy + 10, cx + 22, cy + 23), fill=tongue)
-    else:
-        # Unknown -> neutral
-        c.line([(cx - 24, cy), (cx + 24, cy)], fill=lip_dark, width=3)
+        return c.final()
 
-    # Lip highlight
-    c.arc((cx - 28, cy - 16, cx + 28, cy + 8), 205, 315, fill=rgba("#FFFFFF", 70), width=2)
+    if shape == "B":
+        # M / B / P: lips pressed, only a slim dark seam and a lip pad.
+        c.ellipse((cx - 27, cy - 5, cx + 27, cy + 8), fill=rgba(lip_light, 130))
+        box = opening(54, 8, top=cy - 5)
+        rim(box, 2.4)
+        lower_lip(box, drop=2.5)
+        return c.final()
+
+    if shape == "E":
+        # O / W: rounded pucker. Here the lip ring is the point of the shape.
+        w, h = 38, 30
+        box = (cx - w / 2.0, TOP + 1, cx + w / 2.0, TOP + 1 + h)
+        outer = (box[0] - 7, box[1] - 6, box[2] + 7, box[3] + 6)
+        c.ellipse(outer, fill=lip)
+        c.ellipse(box, fill=interior)
+        c.ellipse(box, outline=lip_line, width=2.2)
+        c.arc(outer, 25, 155, fill=rgba(lip_light, 180), width=3.0)
+        c.arc(outer, 200, 340, fill=rgba(lip_dark, 110), width=2.0)
+        return c.final()
+
+    # Open shapes: C (E/I), D (A/ah), F (F/V), G (L/th/S), H (wide open).
+    sizes = {
+        "C": (52, 19, 0.24, 0.32),
+        "D": (60, 30, 0.26, 0.38),
+        "F": (52, 13, 0.30, 0.00),
+        "G": (46, 17, 0.30, 0.28),
+        "H": (66, 36, 0.25, 0.40),
+    }
+    width, height, arch_depth, tongue_spread = sizes.get(shape, (46, 18, 0.34, 0.30))
+    box = opening(width, height)
+    teeth_arch(box, depth=arch_depth)
+    if tongue_spread:
+        tongue_pad(box, spread=max(0.34, tongue_spread), rise=0.40 if shape == "H" else 0.34)
+    rim(box)
+    lower_lip(box, drop=3.5)
     return c.final()
 
 

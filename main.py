@@ -40,7 +40,7 @@ from src.voice_engine import VoiceEngine
 
 # Bump when the renderer's staging/camera art changes so cached scene clips
 # are rebuilt even though the storyboard text did not change.
-RENDER_REVISION = "cinematic-4"
+RENDER_REVISION = "cinematic-5"
 _DIGEST_CACHE: dict[str, tuple[int, int, str]] = {}
 
 
@@ -77,6 +77,10 @@ def _rig_signature(names) -> str:
             if path.exists():
                 digest.update(f"{name}/{filename}:{_file_digest(path)}|".encode())
         for path in sorted(folder.glob("arm_*.png")):
+            digest.update(f"{name}/{path.name}:{_file_digest(path)}|".encode())
+        # Mouth art lives in its own layers; a lip-sync redraw must invalidate
+        # cached scenes even when the body and head are untouched.
+        for path in sorted(folder.glob("mouth_*.png")):
             digest.update(f"{name}/{path.name}:{_file_digest(path)}|".encode())
     return digest.hexdigest()[:8]
 
