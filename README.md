@@ -80,6 +80,12 @@ saves it to `assets/voices/uploads` with a sidecar JSON (so the story dashboard
 can cast it), and plays both the reference and a cloned line side by side.
 Recording needs microphone permission; a file upload works everywhere.
 
+The **Cloned & cast voices** panel lists everything the film dashboard can
+cast, not just this page's uploads: the WAVs in the XTTS `speakers` folder
+(Viraj, Bunty Funny, Anita, Dadaji) and any `*_ref.wav` clip in
+`assets/voices` are included, so a cast reference can be auditioned here
+before a render.
+
 ```powershell
 .\Start-Chatterbox.bat
 # or, to keep a terminal and choose a port/device:

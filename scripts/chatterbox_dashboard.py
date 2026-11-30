@@ -27,7 +27,7 @@ import webbrowser
 import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import quote, unquote, urlparse
 
 import sys
 
@@ -82,20 +82,74 @@ _STATE_LOCK = threading.Lock()
 
 
 def _voice_rows() -> list[dict]:
+    return [
+        {"label": row["label"], "path": row["path"], "name": Path(row["path"]).stem}
+        for row in _voice_list()
+    ]
+
+
+def _label_from_stem(stem: str) -> str:
+    """Tidy a file stem into a display name (``kamini_ref`` -> ``Kamini``)."""
+    base = stem[:-4] if stem.lower().endswith("_ref") else stem
+    base = base.replace("_", " ").strip()
+    return base.title() if base.islower() else base
+
+
+def _voice_url(path: Path) -> str:
+    """A playable URL for a reference clip, or ``""`` when it is not served."""
+    resolved = path.resolve()
+    folders = (
+        (config.VOICES_DIR, "/voices/"),
+        (config.CUSTOM_SPEAKERS_DIR, "/speakers/"),
+    )
+    for folder, prefix in folders:
+        if not folder:
+            continue
+        try:
+            relative = resolved.relative_to(Path(folder).resolve())
+        except ValueError:
+            continue
+        return prefix + quote(relative.as_posix())
+    return ""
+
+
+def _speaker_rows(seen: set[str]) -> list[dict]:
+    """Reference clips from the XTTS speakers folder (Viraj, Anita, ...).
+
+    These are the same clones the film dashboard casts from, but they live
+    outside ``assets/voices`` so a plain folder scan never finds them.
+    """
+    try:
+        from src.voice_bank import load_custom_speakers
+
+        speakers = load_custom_speakers()
+    except Exception:  # noqa: BLE001 - a broken manifest must not hide the rest
+        return []
     rows: list[dict] = []
-    seen: set[str] = set()
-    for path in sorted(config.VOICES_DIR.rglob("*.wav")):
+    for speaker in speakers:
+        path = Path(speaker.wav)
         if not path.is_file():
             continue
         key = str(path.resolve())
         if key in seen:
             continue
+        url = _voice_url(path)
+        if not url:
+            continue
         seen.add(key)
-        try:
-            label = str(path.relative_to(config.VOICES_DIR)).replace("\\", "/")
-        except ValueError:
-            label = path.name
-        rows.append({"label": label, "path": key, "name": path.stem})
+        rows.append(
+            {
+                "label": speaker.name,
+                "path": key,
+                "file": path.name,
+                "seconds": _wav_seconds(path),
+                "gender": speaker.gender,
+                "age": speaker.age,
+                "language": "hi",
+                "clone": True,
+                "url": url,
+            }
+        )
     return rows
 
 
@@ -109,7 +163,12 @@ def _wav_seconds(path: Path) -> float:
 
 
 def _voice_list() -> list[dict]:
-    """Every reference WAV with its sidecar metadata and duration."""
+    """Every reference WAV we can speak with, plus its metadata and duration.
+
+    Covers three sources: clips saved here or by the story dashboard under
+    ``assets/voices``, the XTTS ``speakers`` folder (the cast clones), and any
+    ``*_ref.wav`` clip dropped into ``assets/voices`` by hand.
+    """
     rows: list[dict] = []
     seen: set[str] = set()
     for path in sorted(config.VOICES_DIR.rglob("*.wav")):
@@ -128,8 +187,11 @@ def _voice_list() -> list[dict]:
                     meta = payload
             except (OSError, ValueError):
                 meta = {}
-        clone = bool(meta) or path.parent.resolve() == UPLOAD_DIR.resolve()
-        label = str(meta.get("label") or path.stem)
+        is_reference = path.stem.lower().endswith("_ref")
+        clone = bool(meta) or path.parent.resolve() == UPLOAD_DIR.resolve() or is_reference
+        label = str(
+            meta.get("label") or (_label_from_stem(path.stem) if clone else path.stem)
+        )
         row = {
             "label": label,
             "path": key,
@@ -141,8 +203,12 @@ def _voice_list() -> list[dict]:
             "clone": clone,
         }
         if clone:
-            row["url"] = f"/uploads/{path.name}"
+            url = _voice_url(path)
+            if url:
+                row["url"] = url
         rows.append(row)
+    rows.extend(_speaker_rows(seen))
+    rows.sort(key=lambda row: (not row["clone"], row["label"].lower()))
     return rows
 
 
@@ -588,8 +654,8 @@ PAGE = """<!doctype html>
   <div class="card" id="libCard">
     <div class="cardhead">
       <div>
-        <h2>Cloned voices <span class="count" id="libCount"></span></h2>
-        <p class="sub2">Every clone saved here or from the story dashboard. Play the reference, then press <b>Use</b> to make it the Speak voice above — or cast it in a film.</p>
+        <h2>Cloned &amp; cast voices <span class="count" id="libCount"></span></h2>
+        <p class="sub2">Every clone saved here or from the story dashboard, plus the cast reference clips in the XTTS speakers folder. Play one, then press <b>Use</b> to make it the Speak voice above - or cast it in a film.</p>
       </div>
       <button type="button" class="btn ghost" id="libRefresh">↻ Refresh</button>
     </div>
@@ -1013,6 +1079,27 @@ class Handler(BaseHTTPRequestHandler):
                 return
             candidate = (UPLOAD_DIR / name).resolve()
             if candidate.parent != UPLOAD_DIR.resolve() or not candidate.is_file():
+                self._json({"ok": False, "message": "Not found."}, 404)
+                return
+            self._send(200, candidate.read_bytes(), "audio/wav")
+            return
+        if path.startswith(("/voices/", "/speakers/")):
+            prefix = "/voices/" if path.startswith("/voices/") else "/speakers/"
+            folder = (
+                config.VOICES_DIR if prefix == "/voices/" else config.CUSTOM_SPEAKERS_DIR
+            )
+            relative = unquote(path[len(prefix):])
+            if not folder or not relative:
+                self._json({"ok": False, "message": "Not found."}, 404)
+                return
+            root = Path(folder).resolve()
+            candidate = (root / relative).resolve()
+            try:
+                candidate.relative_to(root)
+            except ValueError:
+                self._json({"ok": False, "message": "Bad path."}, 400)
+                return
+            if candidate.suffix.lower() != ".wav" or not candidate.is_file():
                 self._json({"ok": False, "message": "Not found."}, 404)
                 return
             self._send(200, candidate.read_bytes(), "audio/wav")
