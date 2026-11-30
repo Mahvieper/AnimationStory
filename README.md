@@ -121,7 +121,7 @@ python main.py (--idea TEXT | --script TEXT | --script-file PATH | --storyboard 
 | `--no-llm` | use the deterministic built-in story |
 | `--no-ai-backgrounds` | skip ComfyUI painting and use the bundled plates |
 | `--no-xtts` | force the Kokoro/SAPI fallback instead of XTTS voices |
-| `--storytime` | one narrator for every role, waist-up staging, 3-shape mouths |
+| `--storytime` | one narrator for every role, waist-up staging, nine-viseme mouths |
 | `--no-narration` | ignore storyteller lines and render dialogue only |
 | `--narrator` | character name whose voice reads the narration |
 | `--force` | re-synthesize audio and re-render every frame |
@@ -564,8 +564,8 @@ storyboard into the single-narrator cutout format:
 - the camera holds a waist-up two-shot instead of cutting to close-ups,
 - characters turn toward whoever is speaking (and speakers turn toward the
   person they answer), so a conversation is staged face to face,
-- mouths cycle through three shapes (closed / mid / wide) at roughly 3 changes
-  per second.
+- mouths follow the nine Preston-Blair visemes from the rig's mouth layers at
+  roughly 3 changes per second.
 
 It can also be baked into a storyboard with `"storytime": true`. Blinks,
 gesture swaps and head tilts already run in both modes.
@@ -757,6 +757,7 @@ cartoon-story-pipeline/
     video_assembler.py    xfade/acrossfade + overlay burn-in + final encode
   scripts/preview_assets.py   contact sheet for the art pack
   scripts/make_contact_sheet.py  sample frames from a finished video
+  scripts/rebuild_mouths.py   re-bake every rig's nine mouth layers from draw_mouth
   stories/                saved storyboards and sample ideas
   assets/ models/ bin/ output/ logs/
 ```
