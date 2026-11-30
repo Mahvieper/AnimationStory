@@ -1,6 +1,7 @@
-"""Final assembly: crossfades, subtitle burn-in and hardware encoding."""
+"""Final assembly: hook shot, crossfades, subtitle burn-in and hardware encoding."""
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from . import config
@@ -31,12 +32,44 @@ def _xfade_offset(durations: list[float], index: int, transition: float) -> floa
     return sum(durations[:index]) - transition * index
 
 
+_ASS_TIME = re.compile(r"^(\d+):(\d{2}):(\d{2})\.(\d{2})$")
+
+
+def _shift_ass(path: Path | None, delta: float) -> Path | None:
+    """Slide every subtitle cue later by the hook's length."""
+    if path is None or delta <= 0 or not Path(path).exists():
+        return path
+    out_path = Path(path).with_name(f"{Path(path).stem}_hooked.ass")
+    lines: list[str] = []
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        if not line.startswith("Dialogue:"):
+            lines.append(line)
+            continue
+        head, _, rest = line.partition(":")
+        parts = rest.split(",", 9)
+        for index in (1, 2):
+            if index < len(parts):
+                match = _ASS_TIME.match(parts[index].strip())
+                if match:
+                    hours, minutes, seconds, centis = (int(v) for v in match.groups())
+                    total = hours * 3600 + minutes * 60 + seconds + centis / 100 + delta
+                    parts[index] = (
+                        f"{int(total // 3600)}:{int(total % 3600 // 60):02d}:"
+                        f"{total % 60:05.2f}"
+                    )
+        lines.append(f"{head}:" + ",".join(parts))
+    out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return out_path
+
+
 def assemble(
     timeline: StoryTimeline,
     scene_videos: list[Path],
     scene_audios: list[Path],
     out_path: Path,
     *,
+    hook: tuple[Path, Path] | None = None,
+    hook_seconds: float = 0.0,
     ass_path: Path | None = None,
     cue_images: list[tuple[float, float, Path]] | None = None,
     encoder: str | None = None,
@@ -54,8 +87,21 @@ def assemble(
     transition = timeline.transition
     durations = [scene.duration for scene in timeline.scenes]
 
+    shift = 0.0
+    if hook is not None:
+        hook_video, hook_audio = (Path(hook[0]).resolve(), Path(hook[1]).resolve())
+        scene_videos.insert(0, hook_video)
+        scene_audios.insert(0, hook_audio)
+        shift = max(0.0, float(hook_seconds))
+        durations.insert(0, shift or 1.0)
+        cue_images = [
+            (start + shift, end + shift, image)
+            for start, end, image in (cue_images or [])
+        ]
+        ass_path = _shift_ass(ass_path, shift)
+
     chosen = resolve_encoder(out_path.parent, encoder)
-    logger.info("Assembling %d scenes with %s", len(scene_videos), chosen)
+    logger.info("Assembling %d clips with %s", len(scene_videos), chosen)
 
     command: list[str] = ["-hide_banner", "-loglevel", "error", "-y"]
     for video, audio in zip(scene_videos, scene_audios):

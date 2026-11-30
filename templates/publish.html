@@ -84,6 +84,17 @@
 
   .sets{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px}
   @media (max-width:560px){.sets{grid-template-columns:1fr}}
+  .frames{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+  @media (max-width:900px){.frames{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  .frame{position:relative;border:1px solid var(--line);border-radius:11px;overflow:hidden;background:#070b11;cursor:pointer;display:block;padding:0;font:inherit;color:inherit;transition:.15s}
+  .frame:hover{border-color:#3c5377}
+  .frame.picked{border-color:rgba(232,163,61,.8);box-shadow:0 0 0 2px rgba(232,163,61,.25)}
+  .frame img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block}
+  .frame .cap{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;font-size:10.5px;color:#9db0cc;background:#0c1624}
+  .frame .cap b{color:#e9eef8;font-weight:700}
+  .frame .cap .dot{width:6px;height:6px;border-radius:50%;background:var(--teal);flex:none}
+  .frame .tick{position:absolute;top:7px;left:7px;width:20px;height:20px;border-radius:50%;border:1.6px solid rgba(255,255,255,.65);background:rgba(8,12,18,.65);display:grid;place-items:center;font-size:11px;color:transparent}
+  .frame.picked .tick{background:var(--saffron-2);border-color:var(--saffron-2);color:#1a1509}
   .set{border:1px solid var(--line);border-radius:14px;background:#101a28;overflow:hidden;display:flex;flex-direction:column;min-width:0;transition:.15s}
   .set:hover{border-color:#33445f}
   .set.used{border-color:rgba(79,179,169,.4);box-shadow:inset 3px 0 0 var(--teal)}
@@ -184,14 +195,20 @@
             <div>
               <h2 id="filmTitle">—</h2>
               <div class="meta" id="filmMeta">—</div>
-              <div class="note">Each card below is a complete idea. You can take the title from one card, the
-                description from another and the thumbnail from a third — the summary on the right is what gets saved.</div>
+              <div class="note">The thumbnail is not designed separately: it is a real frame of this film, so the
+                poster and the first second of video are the same picture — pause on it and the film is already playing.
+                Frame 0 is the exact hover match. Pick the title and description from the cards below; each can come
+                from a different card.</div>
             </div>
           </div>
         </div>
       </section>
 
       <div id="noteBar"></div>
+      <section class="card">
+        <div class="card-h"><h3>Thumbnail · opening frames</h3><span class="hint" id="frameHint">frame 0 = exact hover match</span></div>
+        <div class="card-b"><div class="frames" id="frames"></div></div>
+      </section>
       <section class="sets" id="sets"></section>
     </div>
 
@@ -211,8 +228,8 @@
               <div class="count" id="pkgDescCount"></div>
             </div>
             <div>
-              <h4>Thumbnail text</h4>
-              <div class="val" id="pkgThumb">Pick a thumbnail ←</div>
+              <h4>Thumbnail</h4>
+              <div class="val" id="pkgThumb">Pick a frame ←</div>
             </div>
           </div>
         </section>
@@ -258,6 +275,7 @@
     id: new URLSearchParams(location.search).get("video") || "",
     videos: [],
     sets: [],
+    frames: [],
     selection: { title: -1, description: -1, thumbnail: -1 },
     busy: false,
     source: "",
@@ -304,7 +322,7 @@
     $("#pageTitle").textContent = video.title;
     $("#filmTitle").textContent = video.title;
     $("#filmMeta").textContent =
-      `${fmtTime(video.duration)} · ${fmtBytes(video.bytes)} · ${video.scenes || "?"} scenes · ${(video.language || "").toUpperCase()}`;
+      `${fmtTime(video.duration)} · ${fmtBytes(video.bytes)} · ${video.scenes || "?"} scene${video.scenes === 1 ? "" : "s"} · ${(video.language || "").toUpperCase()}`;
     $("#film").src = `${video.url}?v=${encodeURIComponent(video.created || "")}`;
     $("#film").poster = video.thumb_url || "";
     $("#filmHint").textContent = video.published ? "package already saved" : "ready to package";
@@ -319,14 +337,9 @@
       return;
     }
     box.innerHTML = state.sets.map((set, index) => {
-      const used = [state.selection.title, state.selection.description, state.selection.thumbnail]
-        .filter((n) => n === index).length;
+      const used = [state.selection.title, state.selection.description].includes(index);
       const scores = set.score || {};
-      const art = set.thumb_url
-        ? `<img src="${esc(set.thumb_url)}" alt="thumbnail preview ${index + 1}" loading="lazy">`
-        : `<div style="height:100%;display:grid;place-items:center;color:#5d6f8b;font-size:12px">no preview</div>`;
       return `<article class="set${used ? " used" : ""}" data-set="${index}">
-        <div class="thumb">${art}<span class="num">Set ${index + 1}</span></div>
         <div class="body">
           <label class="pick">
             <input type="radio" name="pickTitle" value="${index}" ${state.selection.title === index ? "checked" : ""}>
@@ -344,17 +357,29 @@
               ${scores.description !== undefined ? `<span class="score">strength ${esc(scores.description)}</span>` : ""}
             </span>
           </label>
-          <label class="pick slim">
-            <input type="radio" name="pickThumb" value="${index}" ${state.selection.thumbnail === index ? "checked" : ""}>
-            <span class="txt">
-              <span class="tag">Thumbnail text</span>
-              <span class="val">${esc(set.thumbnail_headline || "—")}</span>
-              ${scores.thumbnail !== undefined ? `<span class="score">strength ${esc(scores.thumbnail)}</span>` : ""}
-            </span>
-          </label>
+          ${set.formula ? `<div class="tags"><span>hook · ${esc(set.formula)}</span></div>` : ""}
           ${(set.tags || []).length ? `<div class="tags">${set.tags.map((tag) => `<span>#${esc(tag)}</span>`).join("")}</div>` : ""}
         </div>
       </article>`;
+    }).join("");
+  }
+
+  function renderFrames() {
+    const box = $("#frames");
+    if (!state.frames.length) {
+      box.innerHTML = `<div class="statusline" style="grid-column:1/-1">No opening frames — re-render the film with the hook shot to get them.</div>`;
+      return;
+    }
+    box.innerHTML = state.frames.map((frame, index) => {
+      const picked = state.selection.thumbnail === index;
+      return `<button type="button" class="frame${picked ? " picked" : ""}" data-frame="${index}">
+        <span class="tick">✓</span>
+        <img src="${esc(frame.thumb_url)}" alt="opening frame ${index + 1}" loading="lazy">
+        <span class="cap">
+          <b>${frame.exact ? "Frame 0" : `+${frame.time.toFixed(2)}s`}</b>
+          ${frame.exact ? `<span class="dot" title="exact hover match"></span>` : `<span>${esc(frame.score)}</span>`}
+        </span>
+      </button>`;
     }).join("");
   }
 
@@ -362,7 +387,7 @@
     const s = state.selection;
     const titleSet = s.title >= 0 ? state.sets[s.title] : null;
     const descSet = s.description >= 0 ? state.sets[s.description] : null;
-    const thumbSet = s.thumbnail >= 0 ? state.sets[s.thumbnail] : null;
+    const frame = s.thumbnail >= 0 ? state.frames[s.thumbnail] : null;
 
     $("#pkgTitle").textContent = titleSet ? titleSet.title : "Pick a title ←";
     $("#pkgTitle").style.color = titleSet ? "" : "var(--muted)";
@@ -370,14 +395,14 @@
     $("#pkgDesc").textContent = descSet ? descSet.description : "Pick a description ←";
     $("#pkgDesc").style.color = descSet ? "" : "var(--muted)";
     $("#pkgDescCount").textContent = descSet ? `${descSet.description.split(/\s+/).length} words` : "";
-    $("#pkgThumb").textContent = thumbSet
-      ? `${thumbSet.thumbnail_headline || ""}${thumbSet.hook ? " · " + thumbSet.hook : ""}`
-      : "Pick a thumbnail ←";
-    $("#pkgThumb").style.color = thumbSet ? "" : "var(--muted)";
+    $("#pkgThumb").textContent = frame
+      ? (frame.exact ? "Frame 0 · exact hover match" : `Frame at +${frame.time.toFixed(2)}s`)
+      : "Pick a frame ←";
+    $("#pkgThumb").style.color = frame ? "" : "var(--muted)";
 
     const art = $("#pkgArt");
-    if (thumbSet && thumbSet.thumb_url) {
-      art.innerHTML = `<img src="${esc(thumbSet.thumb_url)}" alt="selected thumbnail">`;
+    if (frame && frame.thumb_url) {
+      art.innerHTML = `<img src="${esc(frame.thumb_url)}" alt="selected thumbnail">`;
     } else {
       art.innerHTML = `<div class="empty" style="padding:60px 12px;text-align:center">thumbnail preview</div>`;
     }
@@ -385,8 +410,8 @@
     $("#copyTitle").disabled = !titleSet;
     $("#copyDesc").disabled = !descSet;
     const link = $("#downloadThumb");
-    if (thumbSet && thumbSet.thumb_url) {
-      link.href = thumbSet.thumb_url;
+    if (frame && frame.thumb_url) {
+      link.href = frame.thumb_url;
       link.download = `thumbnail-${state.id}.jpg`;
       link.style.display = "inline-flex";
     } else {
@@ -396,6 +421,7 @@
   }
 
   function renderAll() {
+    renderFrames();
     renderSets();
     renderSummary();
     $("#autoBtn").disabled = state.busy || !state.sets.length;
@@ -427,6 +453,7 @@
       const fresh = (data.sets || []).map((set) => ({ ...set, uid: token() }));
       state.sets = keep ? state.sets.concat(fresh) : fresh;
       state.source = data.source || "";
+      if (Array.isArray(data.frames) && data.frames.length) state.frames = data.frames;
       if (!keep) {
         state.finalized = null;
         $("#successBox").innerHTML = "";
@@ -437,6 +464,9 @@
           description: keep && state.selection.description >= 0 ? state.selection.description : 0,
           thumbnail: keep && state.selection.thumbnail >= 0 ? state.selection.thumbnail : 0,
         };
+      }
+      if (data.thumbnail_is_frame0) {
+        $("#frameHint").textContent = "frame 0 = exact hover match";
       }
       renderAll();
       const total = state.sets.length;
@@ -466,7 +496,7 @@
       const res = await fetch("/api/publish/auto-pick", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ video: state.id, sets: state.sets }),
+        body: JSON.stringify({ video: state.id, sets: state.sets, frames: state.frames }),
       });
       const data = await res.json();
       if (!data.ok) throw new Error(data.message || "Auto pick failed.");
@@ -477,7 +507,7 @@
       };
       renderAll();
       setStatus(
-        `Auto picked title #${state.selection.title + 1}, description #${state.selection.description + 1}, thumbnail #${state.selection.thumbnail + 1}.`,
+        `Auto picked title #${state.selection.title + 1}, description #${state.selection.description + 1}, frame ${state.selection.thumbnail === 0 ? "0 (exact hover match)" : "+" + (state.frames[state.selection.thumbnail]?.time || 0) + "s"}.`,
         "ok",
       );
     } catch (err) {
@@ -492,7 +522,7 @@
     if (!allPicked()) return;
     const titleSet = state.sets[state.selection.title];
     const descSet = state.sets[state.selection.description];
-    const thumbSet = state.sets[state.selection.thumbnail];
+    const frame = state.frames[state.selection.thumbnail];
     setBusy(true);
     setStatus("Saving the publish package…");
     try {
@@ -503,10 +533,10 @@
           video: state.id,
           title: titleSet.title,
           description: descSet.description,
-          thumbnail_headline: thumbSet.thumbnail_headline || "",
-          hook: thumbSet.hook || "",
-          tags: descSet.tags || thumbSet.tags || [],
-          thumb: thumbSet.thumb || "",
+          tags: descSet.tags || [],
+          thumb: frame ? frame.thumb : "",
+          thumb_time: frame ? frame.time : null,
+          thumbnail_is_frame0: !!(frame && frame.exact),
           source: state.source,
         }),
       });
@@ -547,19 +577,26 @@
 
   /* ------------------------------------------------------------------ wire */
   function wire() {
+    $("#frames").addEventListener("click", (event) => {
+      const card = event.target.closest(".frame");
+      if (!card) return;
+      state.selection.thumbnail = Number(card.dataset.frame);
+      renderFrames();
+      renderSummary();
+    });
+
     $("#sets").addEventListener("change", (event) => {
       const input = event.target;
       if (!(input instanceof HTMLInputElement) || input.type !== "radio") return;
       const index = Number(input.value);
       if (input.name === "pickTitle") state.selection.title = index;
       if (input.name === "pickDesc") state.selection.description = index;
-      if (input.name === "pickThumb") state.selection.thumbnail = index;
       renderSummary();
       $$(".set").forEach((card) => {
         const i = Number(card.dataset.set);
         card.classList.toggle(
           "used",
-          [state.selection.title, state.selection.description, state.selection.thumbnail].includes(i),
+          [state.selection.title, state.selection.description].includes(i),
         );
       });
     });

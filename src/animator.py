@@ -495,6 +495,9 @@ class SceneRenderer:
         self.props_back, self.props_front = self._build_props(scene)
         self.shots = self._build_shots(scene)
         self.particles = self._build_particles(scene)
+        # The hook shot forces one held expression (open mouth, no blink) so the
+        # poster frame and the first second of video match exactly.
+        self.force_states: dict[str, CharState] = {}
         self.frame_count = max(1, int(round(scene.duration * config.FPS)))
 
     # -- assets -----------------------------------------------------------
@@ -946,7 +949,7 @@ class SceneRenderer:
         for instance in active:
             instance.draw_shadow(frame)
         for instance in active:
-            state = _state_for(
+            state = self.force_states.get(instance.name) or _state_for(
                 instance.name,
                 self.scene.clips,
                 t,

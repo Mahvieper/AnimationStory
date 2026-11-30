@@ -528,7 +528,14 @@ Rules:
 - Pick a mood for each scene from: morning, day, evening, night, festival, tense, sad, celebration, mystery.
 - Pick an ambience from: birds, market, river, rain, wind, night, temple, crowd, fire.
 - Story shape: the first scene sets up the problem, the middle shows the clever plan being prepared, the last shows the plan working and the village benefiting.
+- The first scene must open IN the conflict, not before it: someone is already
+  scared, accused, caught or staring at the thing they fear. The first spoken
+  line should be a reaction ("रुको!", "ये क्या है?", "तुमने क्या किया?") that
+  makes sense when a viewer joins mid-panic.
 - End the final scene with a short closing line (a lesson or a happy summary), not a question.
+- Set "hook" to ONE or TWO words the viewer sees on the opening frame
+  (a shout or a question like "रुको!", "कौन?", "देखो!"). It must be a word a
+  character would blurt out, never a sentence and never the story title.
 - Use camera_motion only: static, slow_zoom_in, slow_zoom_out, pan_left, pan_right.
 - Use emotion only: neutral, happy, excited, sad, angry, wise, worried, surprised, calm, playful.
 - Use gesture only: idle, wave, point, explain, explain_both, nod, shrug.

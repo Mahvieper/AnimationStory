@@ -1,9 +1,15 @@
 """Publishing packages for a finished film.
 
 Given a rendered video's manifest and storyboard, this module writes the text
-that goes around a YouTube upload: five different title + description +
-thumbnail-headline sets, more sets on demand, and a composed 1280x720
-thumbnail preview for each set.
+that goes around a YouTube upload: five different title + description sets,
+more sets on demand, plus the five opening frames of the film itself as
+thumbnail candidates.
+
+The thumbnails are *real frames*, extracted at 0.0 / 0.45 / 0.9 / 1.35 / 1.8
+seconds and saved untouched: the poster a viewer sees and the first second of
+video are the same picture, so hovering a thumbnail hands straight off to the
+film.  No headline is burnt in, because a cartoon frame that already shows the
+conflict does not need text.
 
 Text generation is Gemini-first (the same client the story writer uses) and
 falls back to a small deterministic shelf, so the publish page always works on
@@ -11,34 +17,26 @@ a machine with no key and no local model.
 """
 from __future__ import annotations
 
-import hashlib
-import math
+import json
 import re
+import subprocess
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageFilter, ImageStat
 
 from . import config, gemini_client
-from .text_shaper import _text_mask, font_for, wrap_text
 from .utils import get_logger
 
+# The first frames of the cold open: frame 0 is the exact hover hook.
+HOOK_FRAME_TIMES = (0.0, 0.45, 0.9, 1.35, 1.8)
 THUMB_SIZE = (1280, 720)
-
-# Distinct accent colours keep five previews from looking like the same card.
-_ACCENTS = [
-    (245, 194, 107),
-    (79, 179, 169),
-    (228, 105, 95),
-    (155, 140, 240),
-    (103, 196, 138),
-]
 
 SYSTEM = (
     "You are the YouTube growth editor for a Hindi family-suspense cartoon "
-    "channel. You write honest, high-retention packaging: a curious title, a "
-    "warm description with a question, and a thumbnail headline that reads at "
-    "a glance on a phone. Never promise anything the story does not contain. "
-    "Return only JSON."
+    "channel. You write honest, high-retention packaging: a curious title and "
+    "a warm description with a question. Never promise anything the story does "
+    "not contain. The thumbnail is already a frame of the film, so never write "
+    "thumbnail text. Return only JSON."
 )
 
 LANGUAGE_NAMES = {"hi": "Hindi", "hinglish": "Hinglish", "en": "English"}
@@ -96,11 +94,10 @@ def _schema() -> dict:
                     "properties": {
                         "title": {"type": "string"},
                         "description": {"type": "string"},
-                        "thumbnail_headline": {"type": "string"},
-                        "hook": {"type": "string"},
+                        "formula": {"type": "string"},
                         "tags": {"type": "array", "items": {"type": "string"}},
                     },
-                    "required": ["title", "description", "thumbnail_headline", "hook"],
+                    "required": ["title", "description"],
                 },
             }
         },
@@ -130,21 +127,18 @@ def _parse(raw: str) -> list[dict]:
             continue
         title = _clean(row.get("title"))
         description = _clean(row.get("description"))
-        headline = _clean(row.get("thumbnail_headline"))
-        hook = _clean(row.get("hook"))
         tags = [
             _clean(tag).lstrip("#")
             for tag in (row.get("tags") or [])
             if _clean(tag)
         ][:8]
         description = description.replace("\\n", "\n")
-        if title and len(description.split()) >= 6 and headline:
+        if title and len(description.split()) >= 6:
             sets.append(
                 {
                     "title": title[:110],
                     "description": description[:1200],
-                    "thumbnail_headline": headline[:42],
-                    "hook": hook[:60],
+                    "formula": _clean(row.get("formula"))[:40],
                     "tags": tags,
                 }
             )
@@ -173,14 +167,13 @@ def _brief(context: dict) -> str:
 def _prompt(context: dict, count: int, exclude: list[str]) -> str:
     lang = context.get("language") or "hi"
     if lang == "en":
-        language_rule = "Write the title, description, headline and hook in clear English."
+        language_rule = "Write the title and description in clear English."
         example = (
             'Example: {"title": "The Secret Behind the Locked Door 😱", '
             '"description": "A new bride notices one door nobody opens... What is '
             'the family hiding? Watch till the last second. 💭\\n\\n'
             '#HindiStory #FamilyDrama #Suspense", '
-            '"thumbnail_headline": "THE LOCKED DOOR", "hook": "The truth is inside", '
-            '"tags": ["family drama", "hindi story", "suspense"]}'
+            '"formula": "locked door", "tags": ["family drama", "hindi story", "suspense"]}'
         )
     elif lang == "hinglish":
         language_rule = (
@@ -192,8 +185,7 @@ def _prompt(context: dict, count: int, exclude: list[str]) -> str:
             '"description": "Nayi bahu ko ghar mein ek band kamra milta hai... '
             'Aakhir parivar kya chhupa raha hai? Last second tak dekhiye. 💭\\n\\n'
             '#HindiKahani #FamilyDrama #Suspense", '
-            '"thumbnail_headline": "GHAR KA RAJ", "hook": "Sab jhoot bol rahe hain", '
-            '"tags": ["hindi kahani", "family drama", "suspense"]}'
+            '"formula": "band kamra", "tags": ["hindi kahani", "family drama", "suspense"]}'
         )
     else:
         language_rule = (
@@ -205,8 +197,7 @@ def _prompt(context: dict, count: int, exclude: list[str]) -> str:
             '"description": "नई बहू को घर में एक बंद कमरा मिलता है... आखिर परिवार '
             'क्या छिपा रहा है? आखिरी सेकंड तक देखिए। 💭\\n\\n'
             '#हिंदीकहानी #फैमिलीड्रामा #सस्पेंस", '
-            '"thumbnail_headline": "घर का राज", "hook": "सब झूठ बोल रहे हैं", '
-            '"tags": ["हिंदी कहानी", "फैमिली ड्रामा", "सस्पेंस"]}'
+            '"formula": "बंद कमरा", "tags": ["हिंदी कहानी", "फैमिली ड्रामा", "सस्पेंस"]}'
         )
     avoid = ""
     if exclude:
@@ -220,14 +211,15 @@ def _prompt(context: dict, count: int, exclude: list[str]) -> str:
         "- title: at most 60 characters, curiosity gap, honest, one emoji at most.\n"
         "- description: 2-3 short sentences that set up the story and end with a "
         "question to the viewer, then a blank line and 4-6 hashtags on the last line.\n"
-        "- thumbnail_headline: 2-4 punchy words, at most 24 characters, readable "
-        "in under a second. No hashtags, no quotes.\n"
-        "- hook: 3-6 words that sit small under the headline, creating a question.\n"
+        "- formula: 2-3 words naming the curiosity device the title uses "
+        "(a locked door, something about to fall, a tiny hero facing a huge "
+        "problem, before-and-after). Never repeat the same device twice.\n"
         "- tags: 3-6 plain search tags without '#'.\n"
+        "- Do NOT write thumbnail text: the thumbnail is a frame of the film.\n"
         f"{example}\n"
         f"{avoid}\n"
         'Return only JSON: {"sets":[{"title":"","description":"",'
-        '"thumbnail_headline":"","hook":"","tags":[]}]}'
+        '"formula":"","tags":[]}]}'
     )
 
 
@@ -244,21 +236,13 @@ _FALLBACK = {
             "{title} – रात का असली सच",
             "{title} | परिवार क्या छिपा रहा है?",
         ],
-        "headlines": [
-            "घर का राज",
-            "सच क्या है?",
-            "आखिरी सच",
-            "कोई झूठ बोल रहा है",
+        "formulas": [
+            "बंद कमरा",
+            "छिपा राज",
+            "आखिरी सवाल",
             "रात का रहस्य",
+            "कोई झूठ बोल रहा है",
             "सामने आएगा सच",
-        ],
-        "hooks": [
-            "आखिरी सेकंड तक देखिए",
-            "परिवार क्या छिपा रहा है?",
-            "सच सबके सामने आएगा",
-            "ये राज किसने छिपाया?",
-            "आप सोच भी नहीं सकते",
-            "जवाब आखिर में मिलेगा",
         ],
         "description": (
             "{title} — एक आम परिवार, एक छिपा हुआ राज, और एक ऐसा सवाल जिसका "
@@ -277,21 +261,13 @@ _FALLBACK = {
             "{title} – Raat Ka Asli Sach",
             "{title} | Parivar Kya Chhipa Raha Hai?",
         ],
-        "headlines": [
-            "Ghar Ka Raaz",
-            "Sach Kya Hai?",
-            "Aakhri Sach",
-            "Koi Jhooth Bol Raha Hai",
-            "Raat Ka Rahasya",
-            "Sach Samne Aayega",
-        ],
-        "hooks": [
-            "Last second tak dekhiye",
-            "Parivar kya chhipa raha hai?",
-            "Sach sabke samne aayega",
-            "Yeh raaz kisne chhipaya?",
-            "Aap soch bhi nahi sakte",
-            "Jawab aakhir mein milega",
+        "formulas": [
+            "band kamra",
+            "chhipa raaz",
+            "aakhri sawal",
+            "raat ka rahasya",
+            "koi jhooth bol raha hai",
+            "sach samne aayega",
         ],
         "description": (
             "{title} — ek aam parivar, ek chhipa hua raaz, aur ek aisa sawal "
@@ -311,21 +287,13 @@ _FALLBACK = {
             "{title} – The Truth Comes Out at Night",
             "{title} | What Is the Family Hiding?",
         ],
-        "headlines": [
-            "THE FAMILY SECRET",
-            "WHAT IS THE TRUTH?",
-            "THE LAST TRUTH",
-            "SOMEONE IS LYING",
-            "THE NIGHT SECRET",
-            "THE TRUTH COMES OUT",
-        ],
-        "hooks": [
-            "Watch till the last second",
-            "What are they hiding?",
-            "The truth will shock you",
-            "Who hid this secret?",
-            "You will not expect this",
-            "The answer comes at the end",
+        "formulas": [
+            "the locked door",
+            "the hidden secret",
+            "the last question",
+            "the night secret",
+            "someone is lying",
+            "the truth comes out",
         ],
         "description": (
             "{title} — an ordinary family, one hidden secret, and a question "
@@ -349,8 +317,7 @@ def _fallback(context: dict, count: int, exclude: list[str], start: int = 0) -> 
         candidate = {
             "title": shelf["titles"][index % len(shelf["titles"])].format(title=title),
             "description": shelf["description"].format(title=title, cast=cast),
-            "thumbnail_headline": shelf["headlines"][index % len(shelf["headlines"])],
-            "hook": shelf["hooks"][index % len(shelf["hooks"])],
+            "formula": shelf["formulas"][index % len(shelf["formulas"])],
             "tags": list(shelf["tags"]),
         }
         if any(candidate["title"].lower() == item.lower() for item in exclude):
@@ -371,136 +338,86 @@ def _chat_model(model: str | None) -> str | None:
 
 
 # ---------------------------------------------------------------------------
-# Thumbnails
+# Thumbnails: real frames, never composed cards
 # ---------------------------------------------------------------------------
-def _cover(image: Image.Image, size: tuple[int, int]) -> Image.Image:
-    width, height = size
-    scale = max(width / image.width, height / image.height)
-    resized = image.resize(
-        (max(1, int(math.ceil(image.width * scale))), max(1, int(math.ceil(image.height * scale)))),
-        Image.LANCZOS,
-    )
-    left = (resized.width - width) // 2
-    top = (resized.height - height) // 2
-    return resized.crop((left, top, left + width, top + height))
+def _frame_score(path: Path) -> float:
+    """Edge energy minus exposure penalty: sharp, well-lit frames win."""
+    try:
+        with Image.open(path) as raw:
+            grey = raw.convert("L").resize((320, 180), Image.Resampling.BILINEAR)
+            edges = grey.filter(ImageFilter.FIND_EDGES)
+            energy = ImageStat.Stat(edges).var[0]
+            mean = ImageStat.Stat(grey).mean[0]
+    except OSError:
+        return 0.0
+    exposure = max(0.0, 1.0 - abs(mean - 118.0) / 118.0)
+    return round((max(0.0, energy) ** 0.5) * exposure, 2)
 
 
-def _text_layer(
-    text: str,
-    size: int,
-    color: tuple[int, int, int, int],
+def hook_frames(
+    video: Path,
+    folder: Path,
     *,
-    outline_px: int = 4,
-    outline: tuple[int, int, int, int] = (10, 8, 4, 210),
-) -> Image.Image | None:
-    mask, _baseline, _pad = _text_mask(text, str(font_for(text)), int(size))
-    box = mask.getbbox()
-    if not box:
-        return None
-    mask = mask.crop(box)
-    layer = Image.new("RGBA", mask.size, (0, 0, 0, 0))
-    if outline_px > 0:
-        rim = mask.filter(ImageFilter.MaxFilter(outline_px * 2 + 1))
-        rim_layer = Image.new("RGBA", mask.size, outline)
-        rim_layer.putalpha(rim.point(lambda value: int(value * (outline[3] / 255))))
-        layer = Image.alpha_composite(layer, rim_layer)
-    fill = Image.new("RGBA", mask.size, color)
-    fill.putalpha(mask)
-    return Image.alpha_composite(layer, fill)
-
-
-def _fit_headline(text: str, max_width: int, max_lines: int = 3) -> tuple[list[str], int]:
-    font = str(font_for(text))
-    for size in range(104, 40, -4):
-        lines = wrap_text(text, font, size, max_width)
-        if len(lines) <= max_lines:
-            return lines, size
-    return wrap_text(text, font, 44, max_width)[:max_lines], 44
-
-
-def render_thumbnail(
-    base: Path | None,
-    out_path: Path,
-    headline: str,
-    hook: str,
-    *,
-    language: str = "hi",
-    badge: str | None = None,
-    variant: int = 0,
-) -> Path:
-    """Compose a 1280x720 thumbnail preview: art plate + readable headline."""
-    width, height = THUMB_SIZE
-    if base and Path(base).is_file():
+    times: tuple[float, ...] = HOOK_FRAME_TIMES,
+) -> list[dict]:
+    """Extract the opening frames untouched; index 0 is the hover hook."""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    video = Path(video)
+    stamp = ""
+    try:
+        stat = video.stat()
+        stamp = f"{stat.st_size}:{int(stat.st_mtime)}"
+    except OSError:
+        pass
+    marker = folder / "hook_frames.json"
+    if stamp:
         try:
-            with Image.open(base) as raw:
-                zoom = 1.0 + (variant % 5) * 0.045
-                work = _cover(
-                    raw.convert("RGB"),
-                    (int(width * zoom), int(height * zoom)),
-                ).convert("RGBA")
-                left = int(max(0, work.width - width) * 0.72)
-                top = int(max(0, work.height - height) * 0.40)
-                plate = work.crop((left, top, left + width, top + height))
-        except OSError:
-            plate = Image.new("RGBA", THUMB_SIZE, (20, 24, 34, 255))
-    else:
-        plate = Image.new("RGBA", THUMB_SIZE, (18, 22, 32, 255))
-
-    # Darken the frame and add a left-side wash so the text always reads.
-    shade = Image.new("RGBA", THUMB_SIZE, (6, 9, 15, 120))
-    plate = Image.alpha_composite(plate, shade)
-    gradient = Image.linear_gradient("L").rotate(90, expand=True).resize((width, height))
-    wash = Image.new("RGBA", THUMB_SIZE, (7, 11, 18, 255))
-    wash.putalpha(gradient.point(lambda value: int(value * 0.84)))
-    plate = Image.alpha_composite(plate, wash)
-
-    draw = ImageDraw.Draw(plate)
-    accent = _ACCENTS[variant % len(_ACCENTS)]
-    draw.rectangle((64, 92, 70, 628), fill=(*accent, 255))
-
-    # Small channel badge at the top left.
-    label = badge or ("हिंदी कहानी" if language == "hi" else "HINDI STORY")
-    label_layer = _text_layer(label, 26, (24, 20, 12, 255), outline_px=0)
-    if label_layer is not None:
-        pad = 14
-        chip_w = label_layer.width + pad * 2
-        chip_h = label_layer.height + pad
-        chip = Image.new("RGBA", (chip_w, chip_h), (0, 0, 0, 0))
-        ImageDraw.Draw(chip).rounded_rectangle(
-            (0, 0, chip_w - 1, chip_h - 1), radius=chip_h // 2, fill=(*accent, 245)
-        )
-        plate.alpha_composite(chip, (92, 116))
-        plate.alpha_composite(label_layer, (92 + pad, 116 + pad // 2))
-
-    lines, size = _fit_headline(headline or "कहानी", 760)
-    y = 196
-    for line in lines:
-        layer = _text_layer(line, size, (255, 255, 255, 255), outline_px=5)
-        if layer is None:
-            y += int(size * 1.1)
-            continue
-        plate.alpha_composite(layer, (94, y))
-        y += layer.height + int(size * 0.10)
-
-    if hook:
-        hook_layer = _text_layer(hook, 34, (*accent, 255), outline_px=3)
-        if hook_layer is not None:
-            plate.alpha_composite(hook_layer, (96, min(y + 14, height - hook_layer.height - 54)))
-
-    out_path = Path(out_path)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    plate.convert("RGB").save(out_path, "JPEG", quality=90, optimize=True)
-    return out_path
+            cached = json.loads(marker.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            cached = {}
+        if cached.get("stamp") != stamp:
+            for path in folder.glob("hook_frame_*.jpg"):
+                path.unlink(missing_ok=True)
+            marker.write_text(json.dumps({"stamp": stamp}), encoding="utf-8")
+    frames: list[dict] = []
+    for index, seconds in enumerate(times):
+        path = folder / f"hook_frame_{index}.jpg"
+        if not path.is_file():
+            try:
+                subprocess.run(
+                    [
+                        config.FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
+                        "-ss", f"{seconds:.2f}", "-i", str(video),
+                        "-frames:v", "1",
+                        "-vf", f"scale={THUMB_SIZE[0]}:{THUMB_SIZE[1]}",
+                        "-q:v", "2", str(path),
+                    ],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+            except (OSError, subprocess.SubprocessError) as exc:
+                get_logger().warning("Hook frame %s failed: %s", seconds, exc)
+                continue
+        if path.is_file():
+            frames.append(
+                {
+                    "index": index,
+                    "time": round(float(seconds), 2),
+                    "thumb": path.as_posix(),
+                    "score": _frame_score(path),
+                    "exact": index == 0,
+                }
+            )
+    return frames
 
 
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
-def _thumb_slug(headline: str, hook: str, variant: int = 0) -> str:
-    digest = hashlib.sha1(f"{headline}|{hook}|{variant}".encode("utf-8")).hexdigest()[:10]
-    return f"thumb_{digest}"
-
-
 def suggest(
     context: dict,
     *,
@@ -542,36 +459,6 @@ def suggest(
     return {"ok": True, "sets": sets[:count], "source": source, "note": note}
 
 
-def build_thumbnails(
-    sets: list[dict],
-    base: Path | None,
-    folder: Path,
-    *,
-    language: str = "hi",
-    start_index: int = 0,
-) -> list[dict]:
-    """Render one preview per set and attach `thumb` + `thumb_url` keys."""
-    folder = Path(folder)
-    for index, item in enumerate(sets):
-        variant = start_index + index
-        name = _thumb_slug(item.get("thumbnail_headline", ""), item.get("hook", ""), variant)
-        path = folder / f"{name}.jpg"
-        try:
-            render_thumbnail(
-                base,
-                path,
-                item.get("thumbnail_headline", ""),
-                item.get("hook", ""),
-                language=language,
-                variant=variant,
-            )
-            item["thumb"] = path.as_posix()
-        except Exception as exc:  # noqa: BLE001
-            get_logger().warning("Thumbnail preview failed: %s", exc)
-            item["thumb"] = ""
-    return sets
-
-
 # A few heuristics keep Auto pick useful without an extra model round-trip.
 _POWER_HI = ("राज", "रहस्य", "सच", "खुलासा", "आखिर", "क्यों", "कौन", "छिपा", "असली")
 _POWER_EN = ("secret", "truth", "hidden", "why", "who", "twist", "last", "shocking")
@@ -608,47 +495,45 @@ def _score_description(text: str) -> float:
     return round(score, 2)
 
 
-def _score_thumb(headline: str, hook: str) -> float:
-    score = 3.5
-    words = len(re.findall(r"\S+", str(headline)))
-    if 2 <= words <= 4:
-        score += 1.4
-    if len(str(headline)) <= 24:
-        score += 0.8
-    if hook:
-        score += 0.6
-    return round(score, 2)
-
-
 def score_sets(sets: list[dict], language: str) -> list[dict]:
     for item in sets:
         item["score"] = {
             "title": _score_title(item.get("title", ""), language),
             "description": _score_description(item.get("description", "")),
-            "thumbnail": _score_thumb(
-                item.get("thumbnail_headline", ""), item.get("hook", "")
-            ),
         }
     return sets
 
 
-def auto_pick(sets: list[dict], language: str) -> dict:
-    """Pick the strongest title, description and thumbnail independently."""
+def auto_pick(
+    sets: list[dict],
+    language: str,
+    frames: list[dict] | None = None,
+) -> dict:
+    """Pick the strongest title and description, plus this film's best frame."""
     if not sets:
         return {"ok": False, "message": "Generate some suggestions first."}
     scored = score_sets(sets, language)
     title_index = max(range(len(scored)), key=lambda i: scored[i]["score"]["title"])
     desc_index = max(range(len(scored)), key=lambda i: scored[i]["score"]["description"])
-    thumb_index = max(range(len(scored)), key=lambda i: scored[i]["score"]["thumbnail"])
+    frame_index = 0
+    if frames:
+        # Frame 0 is the exact hover match, so another frame has to be clearly
+        # sharper (15%+) before it is allowed to break the hand-off.
+        best_index = max(
+            range(len(frames)), key=lambda i: float(frames[i].get("score") or 0)
+        )
+        base = next((f for f in frames if f.get("index") == 0), frames[0])
+        base_score = float(base.get("score") or 0)
+        best_score = float(frames[best_index].get("score") or 0)
+        frame_index = best_index if best_score > base_score * 1.15 else 0
     best = scored[title_index]
     return {
         "ok": True,
         "title_index": title_index,
         "description_index": desc_index,
-        "thumbnail_index": thumb_index,
+        "thumbnail_index": frame_index,
         "title": best["title"],
         "description": scored[desc_index]["description"],
-        "thumbnail_headline": scored[thumb_index]["thumbnail_headline"],
-        "hook": scored[thumb_index]["hook"],
+        "frames": frames or [],
         "scores": scored,
     }

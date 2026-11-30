@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import subprocess
 import time
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from src.animator import render_scene_video, render_still
 from src.audio_mixer import build_scene_audio
 from src.cast_manager import prepare_cast
 from src.comfy_backgrounds import generate_scene_backgrounds
+from src.hook import build_hook
 from src.lipsync_engine import LipSyncEngine
 from src.production import build_timeline
 from src.story_planner import load_storyboard, plan_story
@@ -79,6 +81,26 @@ def _rig_signature(names) -> str:
     return digest.hexdigest()[:8]
 
 
+def _save_first_frame(video: Path, out_path: Path) -> bool:
+    """Write frame 0 of the master as the poster (exact hover hand-off)."""
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        result = subprocess.run(
+            [
+                config.FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
+                "-i", str(video), "-frames:v", "1", "-q:v", "2", str(out_path),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0 and out_path.is_file()
+
+
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Build a fully local 2D cartoon story video.",
@@ -119,6 +141,11 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--no-llm", action="store_true", help="Skip the story LLM, use built-in story"
     )
     parser.add_argument("--no-subtitles", action="store_true")
+    parser.add_argument(
+        "--no-hook",
+        action="store_true",
+        help="Skip the cold-open hook shot (thumbnail then comes from scene 1)",
+    )
     parser.add_argument("--no-assets", action="store_true", help="Do not auto-generate art")
     parser.add_argument(
         "--no-ai-backgrounds",
@@ -365,21 +392,35 @@ def run(args: argparse.Namespace) -> int:
             enabled=not args.no_subtitles,
         )
 
+    hook_shot = None
+    if not args.no_hook:
+        try:
+            hook_shot = build_hook(timeline, workdir / "hook", force=args.force)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Hook shot skipped: %s", exc)
+
     assemble(
         timeline,
         scene_videos,
         scene_audios,
         output_path,
+        hook=(hook_shot.video, hook_shot.audio) if hook_shot else None,
+        hook_seconds=hook_shot.seconds if hook_shot else 0.0,
         ass_path=ass_path,
         cue_images=cue_images,
         encoder=args.encoder,
     )
 
+    # The poster is literally frame 0 of the master: no crop, no caption, no
+    # re-grade, so hovering a thumbnail hands off to the video with no jump.
     thumbnail = workdir / "thumbnail.jpg"
-    try:
-        render_still(timeline.scenes[0], min(2.0, timeline.scenes[0].duration * 0.5), thumbnail)
-    except Exception:  # noqa: BLE001
-        thumbnail = None  # type: ignore[assignment]
+    if not _save_first_frame(output_path, thumbnail):
+        try:
+            render_still(
+                timeline.scenes[0], min(2.0, timeline.scenes[0].duration * 0.5), thumbnail
+            )
+        except Exception:  # noqa: BLE001
+            thumbnail = None  # type: ignore[assignment]
 
     info = media_info(output_path)
     elapsed = time.time() - started
@@ -396,6 +437,17 @@ def run(args: argparse.Namespace) -> int:
         "size_bytes": info.get("size_bytes"),
         "subtitles": str(ass_path) if ass_path else None,
         "subtitle_cues": str(workdir / "cues") if cue_images else None,
+        "hook": (
+            {
+                "enabled": True,
+                "seconds": hook_shot.seconds,
+                "text": hook_shot.text,
+                "video": str(hook_shot.video),
+            }
+            if hook_shot
+            else {"enabled": False}
+        ),
+        "thumbnail_is_frame0": bool(hook_shot),
         "voices": str(workdir / "voices.json") if voice_snapshot else None,
         "voice_engine": (
             "chatterbox"

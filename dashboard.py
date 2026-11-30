@@ -652,6 +652,8 @@ def _video_record(output: Path, extra_resources: list[Path] | None = None) -> di
         "manifest": _rel(manifest_path) if manifest_path.is_file() else "",
         "workdir": _rel(workdir) if workdir is not None else "",
         "thumbnail": _thumbnail_for(output, manifest, workdir),
+        "thumbnail_is_frame0": bool(manifest.get("thumbnail_is_frame0")),
+        "hook": manifest.get("hook") if isinstance(manifest.get("hook"), dict) else {},
         "title": str(manifest.get("title") or slug.replace("_", " ").title()),
         "language": str(manifest.get("language") or ""),
         "duration": float(manifest.get("duration") or 0.0),
@@ -763,6 +765,7 @@ def _video_summaries() -> list[dict]:
                 "created": row.get("created") or mtime,
                 "mtime": mtime,
                 "published": bool(row.get("published")),
+                "thumbnail_is_frame0": bool(row.get("thumbnail_is_frame0")),
                 "url": f"/files/{_rel(output)}",
                 "thumb_url": f"/files/{thumb}" if thumb else "",
             }
@@ -923,39 +926,13 @@ def _publish_context(record: dict) -> tuple[dict, Path | None]:
     return context, base
 
 
-def _publish_thumb_base(record: dict, base: Path | None) -> Path | None:
-    """Extract one frame when the only art available is the mp4 itself."""
-    if base is not None and base.suffix.lower() == ".mp4":
-        folder = config.OUTPUT_DIR / "publish" / str(record.get("id"))
-        folder.mkdir(parents=True, exist_ok=True)
-        frame = folder / "_base.jpg"
-        if not frame.is_file():
-            try:
-                subprocess.run(
-                    [
-                        config.FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
-                        "-ss", "3", "-i", str(base), "-frames:v", "1",
-                        "-vf", "scale=1280:-1", str(frame),
-                    ],
-                    capture_output=True,
-                    text=True,
-                    timeout=90,
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                )
-            except (OSError, subprocess.SubprocessError):
-                return None
-        return frame if frame.is_file() else None
-    return base
-
-
 def _publish_suggest(payload: dict) -> dict:
     from src import publish_ideas
 
     record = _find_video(str(payload.get("video") or ""))
     if record is None:
         return {"ok": False, "message": "Unknown video."}
-    context, base = _publish_context(record)
-    base = _publish_thumb_base(record, base)
+    context, _base = _publish_context(record)
     try:
         count = max(1, min(10, int(payload.get("count") or 5)))
     except (TypeError, ValueError):
@@ -970,22 +947,11 @@ def _publish_suggest(payload: dict) -> dict:
         model=payload.get("model") or None,
     )
     folder = config.OUTPUT_DIR / "publish" / str(record.get("id"))
-    sets = publish_ideas.build_thumbnails(
-        result["sets"],
-        base,
-        folder,
-        language=context.get("language") or "hi",
-        start_index=len(exclude),
-    )
-    publish_ideas.score_sets(sets, context.get("language") or "hi")
-    for item in sets:
-        thumb = item.get("thumb") or ""
-        item["thumb_url"] = ""
-        if thumb:
-            try:
-                item["thumb_url"] = "/files/" + _rel(Path(thumb))
-            except (OSError, ValueError):
-                pass
+    frames = publish_ideas.hook_frames(BASE_DIR / str(record.get("output") or ""), folder)
+    for frame in frames:
+        frame["thumb_url"] = "/files/" + _rel(Path(frame["thumb"]))
+        frame["exact"] = bool(frame.get("exact"))
+    sets = publish_ideas.score_sets(result["sets"], context.get("language") or "hi")
     return {
         "ok": True,
         "video": record.get("id"),
@@ -995,6 +961,8 @@ def _publish_suggest(payload: dict) -> dict:
         "source": result.get("source"),
         "note": result.get("note"),
         "sets": sets,
+        "frames": frames,
+        "thumbnail_is_frame0": bool(record.get("thumbnail_is_frame0")),
     }
 
 
@@ -1008,8 +976,11 @@ def _publish_auto_pick(payload: dict) -> dict:
     sets = payload.get("sets")
     if not isinstance(sets, list) or not sets:
         return {"ok": False, "message": "Generate some suggestions first."}
+    frames = payload.get("frames")
+    if not isinstance(frames, list):
+        frames = []
     clean = [item for item in sets if isinstance(item, dict) and item.get("title")]
-    return publish_ideas.auto_pick(clean, context.get("language") or "hi")
+    return publish_ideas.auto_pick(clean, context.get("language") or "hi", frames)
 
 
 def _publish_finalize(payload: dict) -> dict:
@@ -1027,15 +998,24 @@ def _publish_finalize(payload: dict) -> dict:
 
     thumb_source = str(payload.get("thumb") or "").strip()
     thumb_target = folder / "thumbnail.jpg"
-    if thumb_source:
-        candidate = Path(thumb_source)
+
+    def _copy_thumb(source: str) -> bool:
+        if not source:
+            return False
+        candidate = Path(source)
         if not candidate.is_absolute():
-            candidate = BASE_DIR / thumb_source
+            candidate = BASE_DIR / source
         try:
             if candidate.is_file() and _inside_output(candidate):
                 shutil.copyfile(candidate, thumb_target)
+                return True
         except OSError:
             pass
+        return False
+
+    if not _copy_thumb(thumb_source):
+        # No frame picked: the film's own poster is already frame 0.
+        _copy_thumb(str(record.get("thumbnail") or ""))
 
     tags = [str(tag).strip().lstrip("#") for tag in (payload.get("tags") or []) if str(tag).strip()]
     package = {
@@ -1043,10 +1023,10 @@ def _publish_finalize(payload: dict) -> dict:
         "output": record.get("output"),
         "title": title,
         "description": description,
-        "thumbnail_headline": str(payload.get("thumbnail_headline") or "").strip(),
-        "hook": str(payload.get("hook") or "").strip(),
         "tags": tags,
         "thumbnail": _rel(thumb_target) if thumb_target.is_file() else "",
+        "thumbnail_time": payload.get("thumb_time"),
+        "thumbnail_is_frame0": bool(payload.get("thumbnail_is_frame0")),
         "source": str(payload.get("source") or ""),
         "finalized_at": time.strftime("%Y-%m-%d %H:%M:%S"),
     }

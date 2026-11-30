@@ -195,6 +195,8 @@ class Storyboard(BaseModel):
 
     title: str = "Untitled Village Story"
     language: Literal["en", "hi", "hinglish"] = "en"
+    # One or two words burnt into the cold-open frame and used as the poster.
+    hook: str = ""
     style: str = "flat 2D vector cartoon, warm Indian village palette"
     # "Storytime" look: one narrator voices the whole cast, the camera holds a
     # waist-up two-shot, and mouths cycle through three cutout shapes.  Off by
@@ -247,6 +249,7 @@ def storyboard_json_schema(
         "properties": {
             "title": {"type": "string"},
             "language": {"type": "string", "enum": ["en", "hi", "hinglish"]},
+            "hook": {"type": "string"},
             "cast": {
                 "type": "array",
                 "minItems": 2,

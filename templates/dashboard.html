@@ -293,6 +293,9 @@
   .vidcard{border:1px solid var(--line);border-radius:13px;background:#0f1927;overflow:hidden}
   .vidcard.running{border-color:rgba(79,179,169,.5);box-shadow:inset 3px 0 0 var(--teal)}
   .vidcard .vidthumb{position:relative;aspect-ratio:16/9;background:#05080d;display:block;width:100%}
+  .vidcard .vidthumb .hookbadge{position:absolute;top:9px;left:9px;z-index:2;font-size:10px;font-weight:800;
+    letter-spacing:.06em;text-transform:uppercase;color:#141a12;background:rgba(245,194,107,.92);
+    border-radius:999px;padding:3px 9px;pointer-events:none;opacity:.9}
   .vidcard video{display:block;width:100%;height:100%;object-fit:contain;border:0;border-radius:0}
   .vidcard .vidinfo{padding:11px 13px 12px;display:flex;flex-direction:column;gap:9px}
   .vidcard .vidtitle{font-size:14px;font-weight:650;line-height:1.3;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -2099,8 +2102,9 @@
       const stamp = v.mtime || v.created;
       const when = stamp ? new Date(stamp * 1000).toLocaleString() : "";
       return `<article class="vidcard" data-id="${esc(v.id)}">
-        <div class="vidthumb">
-          <video controls preload="none" playsinline poster="${esc(v.thumb_url || "")}" src="${esc(v.url)}"></video>
+        <div class="vidthumb" title="${v.thumbnail_is_frame0 ? "Hover plays the exact poster frame" : ""}">
+          <video controls preload="none" playsinline muted poster="${esc(v.thumb_url || "")}" src="${esc(v.url)}"></video>
+          ${v.thumbnail_is_frame0 ? '<span class="hookbadge">hover hook</span>' : ""}
         </div>
         <div class="vidinfo">
           <div class="vidtitle">${esc(v.title)}
@@ -2193,6 +2197,30 @@
     $("#stopBtn").addEventListener("click", stopJob);
     $("#killBtn").addEventListener("click", killAll);
     $("#cleanBtn").addEventListener("click", cleanGenerated);
+    // "Hover hook": the poster is frame 0, so a pointer hovering the card can
+    // start the film from that exact frame. Release pauses and re-posts frame 0.
+    $("#vidList").addEventListener("pointerover", (event) => {
+      const video = event.target.closest(".vidthumb video");
+      if (!video || video.dataset.hover === "1" || video.dataset.touched === "1") return;
+      video.dataset.hover = "1";
+      try {
+        video.currentTime = 0;
+        video.play().catch(() => {});
+      } catch (err) { /* autoplay refused; poster stays */ }
+    });
+    $("#vidList").addEventListener("pointerout", (event) => {
+      const video = event.target.closest(".vidthumb video");
+      if (!video || video.dataset.hover !== "1") return;
+      if (video.contains(event.relatedTarget)) return;
+      video.dataset.hover = "";
+      video.pause();
+      try { video.currentTime = 0; } catch (err) { /* ignore */ }
+    });
+    $("#vidList").addEventListener("play", (event) => {
+      const video = event.target;
+      if (video.dataset.hover === "1") return;
+      video.dataset.touched = "1";
+    }, true);
     $("#vidList").addEventListener("click", (event) => {
       const del = event.target.closest(".deleteBtn");
       if (del) {

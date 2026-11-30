@@ -153,14 +153,27 @@ trace. Form state is remembered in `localStorage`; the server binds to
 
 **Publish** opens `/publish?video=<id>` in a new page. It asks the writer for
 five YouTube packages — a viral title, a warm description with hashtags, and
-a thumbnail headline + hook — and composes a 1280×720 thumbnail preview for
-each set from the film's own art. **Generate 5 more** appends another batch;
-title, description and thumbnail can each be taken from a different set;
-**Auto pick** compares every field and selects the strongest combination;
-**Finalize publishing** writes `output/publish/<id>/publish.json`, `title.txt`,
-`description.txt` and `thumbnail.jpg`. Text comes from Gemini when configured
-and falls back to house-style templates offline; nothing is uploaded
-automatically.
+the curiosity formula the title uses — while the *thumbnail* is simply the
+film's own opening frames. **Generate 5 more** appends another batch; title
+and description can each be taken from a different set; **Auto pick** compares
+every field and selects the strongest combination; **Finalize publishing**
+writes `output/publish/<id>/publish.json`, `title.txt`, `description.txt` and
+`thumbnail.jpg`. Text comes from Gemini when configured and falls back to
+house-style templates offline; nothing is uploaded automatically.
+
+### The hover hook
+
+Every render opens on a 1.9 s cold-open shot built from scene 1's art: a tight
+close-up of the lead with the rig's widest mouth, no blink, a short push-in, a
+contrast/colour grade with vignette, one or two words stamped bottom-left
+(`storyboard.hook`, else a mood-appropriate "रुको!" / "कौन?"), and a gasp +
+whoosh sting. The shot is prepended in `src/video_assembler.py`, which shifts
+subtitle cues and pre-shaped cue images by its length. `thumbnail.jpg` is then
+extracted as **frame 0 of the finished MP4** — no crop, caption or re-grade —
+so the poster in the results grid and the first frame of playback are the same
+picture and hover-to-play has nothing to jump between. Generation rules for
+the story LLM: start at peak conflict, one expressive hero, at most three
+focal points, and a 1–2 word hook. Skip the shot with `--no-hook`.
 
 ### Examples
 
