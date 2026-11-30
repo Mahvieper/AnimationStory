@@ -714,13 +714,37 @@ def _videos() -> list[dict]:
     return [row for row in rows if isinstance(row, dict)]
 
 
+def _poster_for(row: dict, output: Path) -> str:
+    """Best still for the results card: stored thumb, then workdir art."""
+    thumb = row.get("thumbnail") or ""
+    if thumb and (BASE_DIR / thumb).is_file():
+        return thumb
+    workdir = row.get("workdir") or ""
+    if not workdir:
+        return ""
+    folder = BASE_DIR / workdir
+    if not folder.is_dir():
+        return ""
+    for candidate in (
+        folder / "thumbnail.jpg",
+        *sorted((folder / "stills").glob("*.png"))[:1],
+        *sorted((folder / "backgrounds").glob("*.png"))[:1],
+    ):
+        if candidate.is_file():
+            try:
+                return _rel(candidate)
+            except ValueError:
+                return ""
+    return ""
+
+
 def _video_summaries() -> list[dict]:
     rows = []
     for row in _videos():
         output = BASE_DIR / str(row.get("output") or "")
         if not output.is_file():
             continue
-        thumb = row.get("thumbnail") or ""
+        thumb = _poster_for(row, output)
         try:
             size = output.stat().st_size
             mtime = output.stat().st_mtime

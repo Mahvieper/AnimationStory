@@ -2096,7 +2096,8 @@
       ? `${videos.length} video${videos.length === 1 ? "" : "s"}`
       : "nothing rendered yet";
     $("#vidList").innerHTML = videos.map((v) => {
-      const when = v.created ? new Date(v.created * 1000).toLocaleString() : "";
+      const stamp = v.mtime || v.created;
+      const when = stamp ? new Date(stamp * 1000).toLocaleString() : "";
       return `<article class="vidcard" data-id="${esc(v.id)}">
         <div class="vidthumb">
           <video controls preload="none" playsinline poster="${esc(v.thumb_url || "")}" src="${esc(v.url)}"></video>
@@ -2105,7 +2106,7 @@
           <div class="vidtitle">${esc(v.title)}
             ${v.published ? '<span class="badge pub">packaged</span>' : ""}
           </div>
-          <div class="vidmeta">${fmtTime(v.duration)} · ${fmtBytes(v.bytes)} · ${v.scenes || "?"} scenes${when ? " · " + esc(when) : ""}</div>
+          <div class="vidmeta">${fmtTime(v.duration)} · ${fmtBytes(v.bytes)} · ${v.scenes ? `${v.scenes} scene${v.scenes === 1 ? "" : "s"}` : "? scenes"}${when ? " · " + esc(when) : ""}</div>
           <div class="vidactions">
             <a class="ghost tiny" href="${esc(v.url)}" download="${esc(v.name)}">⬇ Download</a>
             <span class="spacer"></span>
