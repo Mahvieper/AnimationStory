@@ -66,6 +66,24 @@ plates and normalised audio (≈−14.9 LUFS).
 the Kokoro voice bank if missing, fetches OFL fonts, and generates the starter
 art. It reuses `F:\AI\kokoro\kokoro-v1.0.onnx` when present.
 
+### Preview the voice engine
+
+`Start-Chatterbox.bat` opens a small local page (http://127.0.0.1:7861/) for
+auditioning Chatterbox lines before a render: type text, pick a reference WAV
+from `assets/voices`, choose the language, and adjust exaggeration / cfg weight.
+It drives the same resident worker as the film pipeline, so a line that sounds
+right here sounds the same in a scene, and it needs no extra Python packages.
+
+```powershell
+.\Start-Chatterbox.bat
+# or, to keep a terminal and choose a port/device:
+.\.venv-chatterbox\Scripts\python.exe scripts\chatterbox_dashboard.py --port 7861 --open
+```
+
+The model loads on the first line (~1 min on the audited machine) unless you
+pass `--preload`. Clips land in `output/chatterbox_preview/`. If a film is
+rendering, the GPU is busy — wait for it, or add `--device cpu`.
+
 ---
 
 ## Command line

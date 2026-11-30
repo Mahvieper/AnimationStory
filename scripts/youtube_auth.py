@@ -35,7 +35,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Connect the pipeline to YouTube.")
     parser.add_argument("--check", action="store_true", help="Only print the current status")
     parser.add_argument("--no-browser", action="store_true", help="Print the URL instead")
-    parser.add_argument("--timeout", type=int, default=240, help="Seconds to wait for consent")
+    parser.add_argument("--timeout", type=int, default=300, help="Seconds to wait for consent")
     args = parser.parse_args(argv)
 
     secret = youtube_upload.client_secret_path()
@@ -59,7 +59,9 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         result = youtube_upload.authorize(
-            open_browser=not args.no_browser, timeout=args.timeout
+            open_browser=not args.no_browser,
+            timeout=args.timeout,
+            on_url=lambda url: print(f"\nOpen this URL to connect:\n{url}\n"),
         )
     except Exception as exc:  # noqa: BLE001
         print(f"\nFailed: {exc}")

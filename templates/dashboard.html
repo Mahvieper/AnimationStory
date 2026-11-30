@@ -781,6 +781,8 @@
       <div class="yth">
         <span class="ytdot" id="ytDot"></span>
         <div class="ytt"><b>YouTube</b><span id="ytState">Checking connection…</span></div>
+        <a class="btn tiny" id="ytOpen" target="_blank" rel="noopener" style="display:none">Open page</a>
+        <button type="button" class="btn tiny" id="ytRetry" style="display:none">↻ New page</button>
         <button type="button" class="btn tiny" id="ytConnect">Connect</button>
       </div>
       <div class="ytrow">
@@ -884,6 +886,8 @@
     narratorVoice: "",
     narratorPace: 1,
     draft: null,
+    youtube: null,
+    ytPoll: null,
   };
 
   const IDEAS = {
@@ -945,14 +949,21 @@
     const box = $("#ytBox");
     if (!box) return;
     box.classList.toggle("on", !!yt.authorized);
+    const waiting = yt.auth_state === "waiting" && !yt.authorized;
     const btn = $("#ytConnect");
     btn.style.display = yt.authorized ? "none" : "";
-    btn.textContent = yt.configured ? "Connect" : "Setup needed";
+    btn.textContent = waiting ? "Cancel" : yt.configured ? "Connect" : "Setup needed";
+    const open = $("#ytOpen");
+    open.style.display = waiting && yt.auth_url ? "" : "none";
+    if (yt.auth_url) open.href = yt.auth_url;
+    $("#ytRetry").style.display = waiting ? "" : "none";
     let text;
     if (yt.authorized) {
       text = `Connected · ${yt.channel || "your channel"}`;
-    } else if (yt.auth_state === "waiting") {
+    } else if (waiting) {
       text = "Waiting for Google consent in the browser…";
+    } else if (yt.auth_state === "error") {
+      text = yt.auth_message || "Consent failed";
     } else if (yt.configured) {
       text = yt.auth_message || "Not connected";
     } else {
@@ -988,23 +999,53 @@
     }
   }
 
-  async function connectYouTube() {
+  function stopYouTubePoll() {
+    if (state.ytPoll) {
+      clearInterval(state.ytPoll);
+      state.ytPoll = null;
+    }
+  }
+
+  function pollYouTube() {
+    stopYouTubePoll();
+    let tries = 0;
+    state.ytPoll = setInterval(async () => {
+      tries += 1;
+      const status = await refreshYouTube();
+      if (status && status.authorized) {
+        stopYouTubePoll();
+        toast(`YouTube connected: ${status.channel || "channel"}`);
+      } else if (
+        tries > 100 ||
+        (status && (status.auth_state === "error" || status.auth_state === "idle"))
+      ) {
+        stopYouTubePoll();
+      }
+    }, 3000);
+  }
+
+  async function startYouTubeConsent() {
     const res = await fetch("/api/youtube/auth", { method: "POST" });
     const data = await res.json();
     toast(data.message || (data.ok ? "Check your browser." : "Could not connect."), !data.ok);
     if (!data.ok) return;
-    $("#ytState").textContent = "Waiting for Google consent in the browser…";
-    let tries = 0;
-    const timer = setInterval(async () => {
-      tries += 1;
-      const status = await refreshYouTube();
-      if (status && status.authorized) {
-        clearInterval(timer);
-        toast(`YouTube connected: ${status.channel || "channel"}`);
-      } else if (tries > 80 || (status && status.auth_state === "error")) {
-        clearInterval(timer);
-      }
-    }, 3000);
+    await refreshYouTube();
+    pollYouTube();
+  }
+
+  async function cancelYouTubeConsent() {
+    const res = await fetch("/api/youtube/cancel", { method: "POST" });
+    const data = await res.json();
+    stopYouTubePoll();
+    toast(data.message || "Consent cancelled.", !data.ok);
+    await refreshYouTube();
+  }
+
+  async function connectYouTube() {
+    if (state.youtube && state.youtube.auth_state === "waiting") {
+      return cancelYouTubeConsent();
+    }
+    return startYouTubeConsent();
   }
 
   /* ------------------------------------------------------------------ meta */
@@ -2306,6 +2347,7 @@
     });
     $("#startBtn").addEventListener("click", startJob);
     $("#ytConnect").addEventListener("click", connectYouTube);
+    $("#ytRetry").addEventListener("click", startYouTubeConsent);
     $("#ytPrivacy").addEventListener("change", () => {
       localStorage.setItem("csp.ytPrivacy", $("#ytPrivacy").value);
     });

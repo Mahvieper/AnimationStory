@@ -229,6 +229,8 @@
           <div class="ytline">
             <span class="ytled"></span>
             <div class="yttext"><b id="ytName">Not connected</b><span id="ytMsg">—</span></div>
+            <a class="btn dark" id="ytOpen" target="_blank" rel="noopener" style="display:none">Open consent page</a>
+            <button type="button" class="btn dark" id="ytRetry" style="display:none">↻ Open again</button>
             <button type="button" class="btn dark" id="ytConnect">Connect</button>
           </div>
           <div class="ytopts">
@@ -321,6 +323,7 @@
     finalized: null,
     youtube: null,
     uploadTimer: null,
+    consentTimer: null,
   };
 
   function toast(msg, bad = false) {
@@ -587,19 +590,28 @@
     state.youtube = yt;
     const card = $("#ytCard");
     card.classList.toggle("on", !!yt.authorized);
+    const waiting = yt.auth_state === "waiting" && !yt.authorized;
     const btn = $("#ytConnect");
     btn.style.display = yt.authorized ? "none" : "";
-    btn.textContent = yt.configured ? "Connect" : "Setup needed";
+    btn.textContent = waiting ? "Cancel consent" : yt.configured ? "Connect" : "Setup needed";
+    const open = $("#ytOpen");
+    open.style.display = waiting && yt.auth_url ? "" : "none";
+    if (yt.auth_url) open.href = yt.auth_url;
+    $("#ytRetry").style.display = waiting ? "" : "none";
     $("#ytName").textContent = yt.authorized
       ? `Connected · ${yt.channel || "your channel"}`
-      : yt.configured
-        ? "YouTube not connected"
-        : "OAuth client missing";
+      : waiting
+        ? "Waiting for consent"
+        : yt.configured
+          ? "YouTube not connected"
+          : "OAuth client missing";
     $("#ytMsg").textContent = yt.authorized
       ? "Uploads go straight from this machine to your channel."
-      : (yt.auth_message || (yt.configured
-          ? "Press Connect and approve access once."
-          : "Save secrets/youtube_client_secret.json, then press Connect."));
+      : waiting
+        ? "Approve access in the browser tab that opened. Stuck? Open the page again or cancel."
+        : (yt.auth_message || (yt.configured
+            ? "Press Connect and approve access once."
+            : "Save secrets/youtube_client_secret.json, then press Connect."));
     const upload = $("#uploadAfter");
     const saved = localStorage.getItem("csp.uploadAfter");
     upload.checked = yt.authorized && (saved === null ? true : saved === "1");
@@ -607,7 +619,7 @@
     const privacy = $("#ytPrivacy");
     privacy.value = localStorage.getItem("csp.ytPrivacy") || yt.privacy || "public";
     privacy.disabled = !yt.authorized;
-    $("#ytHint").textContent = yt.authorized ? "ready" : "not connected";
+    $("#ytHint").textContent = yt.authorized ? "ready" : waiting ? "waiting" : "not connected";
     $("#finalBtn").textContent = upload.checked
       ? "✓ Finalize & upload to YouTube"
       : "✓ Finalize publishing";
@@ -645,22 +657,53 @@
     }, 2000);
   }
 
-  async function connectYouTube() {
+  function stopConsentPoll() {
+    if (state.consentTimer) {
+      clearInterval(state.consentTimer);
+      state.consentTimer = null;
+    }
+  }
+
+  function pollConsent() {
+    stopConsentPoll();
+    let tries = 0;
+    state.consentTimer = setInterval(async () => {
+      tries += 1;
+      const yt = await refreshYouTube();
+      if (yt && yt.authorized) {
+        stopConsentPoll();
+        toast(`YouTube connected: ${yt.channel || "channel"}`);
+      } else if (
+        tries > 100 ||
+        (yt && (yt.auth_state === "error" || yt.auth_state === "idle"))
+      ) {
+        stopConsentPoll();
+      }
+    }, 3000);
+  }
+
+  async function startConsent() {
     const res = await fetch("/api/youtube/auth", { method: "POST" });
     const data = await res.json();
     toast(data.message || (data.ok ? "Check your browser." : "Could not connect."), !data.ok);
     if (!data.ok) return;
-    let tries = 0;
-    const timer = setInterval(async () => {
-      tries += 1;
-      const yt = await refreshYouTube();
-      if (yt && yt.authorized) {
-        clearInterval(timer);
-        toast(`YouTube connected: ${yt.channel || "channel"}`);
-      } else if (tries > 80 || (yt && yt.auth_state === "error")) {
-        clearInterval(timer);
-      }
-    }, 3000);
+    await refreshYouTube();
+    pollConsent();
+  }
+
+  async function cancelConsent() {
+    const res = await fetch("/api/youtube/cancel", { method: "POST" });
+    const data = await res.json();
+    stopConsentPoll();
+    toast(data.message || "Consent cancelled.", !data.ok);
+    await refreshYouTube();
+  }
+
+  async function connectYouTube() {
+    if (state.youtube && state.youtube.auth_state === "waiting") {
+      return cancelConsent();
+    }
+    return startConsent();
   }
 
   async function finalize() {
@@ -794,6 +837,7 @@
     $("#reloadBtn").addEventListener("click", () => suggestMore(5, false));
     $("#finalBtn").addEventListener("click", finalize);
     $("#ytConnect").addEventListener("click", connectYouTube);
+    $("#ytRetry").addEventListener("click", startConsent);
     $("#ytPrivacy").addEventListener("change", () => {
       localStorage.setItem("csp.ytPrivacy", $("#ytPrivacy").value);
     });

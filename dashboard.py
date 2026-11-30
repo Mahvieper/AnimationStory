@@ -2071,6 +2071,13 @@ class Handler(BaseHTTPRequestHandler):
                 result = {"ok": False, "message": str(exc)}
             self._json(result, 200 if result.get("ok") else 409)
             return
+        if path == "/api/youtube/cancel":
+            try:
+                result = _youtube_module().cancel_authorize()
+            except Exception as exc:  # noqa: BLE001
+                result = {"ok": False, "message": str(exc)}
+            self._json(result, 200 if result.get("ok") else 409)
+            return
         if path == "/api/youtube/upload":
             try:
                 result = _upload_video_to_youtube(self._body())
