@@ -78,5 +78,6 @@
     "voice": "am_eric",
     "voice_hi": "hm_omega",
     "pitch": 1.125
-  }
+  },
+  "lip": "#7A3A34"
 }

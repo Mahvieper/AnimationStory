@@ -78,5 +78,6 @@
     "voice": "af_bella",
     "voice_hi": "hf_beta",
     "pitch": 1.195
-  }
+  },
+  "lip": "#A34A4A"
 }

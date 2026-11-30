@@ -81,5 +81,6 @@
     "voice": "af_sarah",
     "voice_hi": "hf_beta",
     "pitch": 1.135
-  }
+  },
+  "lip": "#A34A4A"
 }

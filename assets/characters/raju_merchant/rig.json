@@ -78,5 +78,6 @@
     "voice": "am_liam",
     "voice_hi": "hm_psi",
     "pitch": 1.16
-  }
+  },
+  "lip": "#7A3A34"
 }

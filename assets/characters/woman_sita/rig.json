@@ -1,6 +1,6 @@
 {
   "name": "woman_sita",
-  "display_name": "कामिनी",
+  "display_name": "Kamini",
   "display_hi": "कामिनी",
   "canvas": [
     900,
@@ -49,8 +49,8 @@
     }
   },
   "voice": {
-    "en": "af_bella",
-    "hi": "hf_beta",
+    "en": "af_heart",
+    "hi": "hf_alpha",
     "xtts_speaker": "Gitta Nikolina",
     "xtts_speaker_wav": "",
     "engine": "xtts",
@@ -73,7 +73,7 @@
   "age": "middle",
   "outfit": "saree",
   "hair_style": "bun",
-  "description": "The sharp-tongued mother-in-law in a red saree, obsessed with the family's reputation",
+  "description": "The sharp-tongued mother-in-law in a red saree, obsessed with the family reputation",
   "custom": true,
   "traits": {
     "age": "middle",
@@ -82,5 +82,6 @@
     "voice": "af_kore",
     "voice_hi": "hf_beta",
     "pitch": 1.25
-  }
+  },
+  "lip": "#A34A4A"
 }

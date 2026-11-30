@@ -78,5 +78,6 @@
     "voice": "am_echo",
     "voice_hi": "hm_psi",
     "pitch": 1.2
-  }
+  },
+  "lip": "#7A3A34"
 }

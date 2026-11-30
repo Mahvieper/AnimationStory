@@ -82,5 +82,6 @@
     "voice": "af_nicole",
     "voice_hi": "hf_beta",
     "pitch": 1.305
-  }
+  },
+  "lip": "#A34A4A"
 }

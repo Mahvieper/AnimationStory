@@ -77,5 +77,6 @@
     "voice": "am_fenrir",
     "voice_hi": "hm_psi",
     "pitch": 1.15
-  }
+  },
+  "lip": "#7A3A34"
 }

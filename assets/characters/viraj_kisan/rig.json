@@ -1,7 +1,7 @@
 {
   "name": "viraj_kisan",
-  "display_name": "सौरभ",
-  "display_hi": "सौरभ",
+  "display_name": "Viraj",
+  "display_hi": "विराज",
   "canvas": [
     900,
     1350
@@ -49,8 +49,8 @@
     }
   },
   "voice": {
-    "en": "am_adam",
-    "hi": "hm_psi",
+    "en": "am_onyx",
+    "hi": "hm_omega",
     "xtts_speaker": "Bunty Funny",
     "xtts_speaker_wav": "F:\\Voice\\xtts-webui\\speakers\\Bunty Funny.wav",
     "engine": "xtts",
@@ -69,7 +69,7 @@
   },
   "gender": "male",
   "age": "young",
-  "description": "The nervous husband in a mustard kurta, caught between his mother and his wife",
+  "description": "A young farmer in a yellow turban with a neat moustache",
   "custom": true,
   "traits": {
     "age": "young",
@@ -78,5 +78,6 @@
     "voice": "am_liam",
     "voice_hi": "hm_psi",
     "pitch": 1.2
-  }
+  },
+  "lip": "#7A3A34"
 }
