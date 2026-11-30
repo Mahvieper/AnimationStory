@@ -16,11 +16,15 @@ you hear here is what a scene will sound like.  Nothing leaves the machine.
 from __future__ import annotations
 
 import argparse
+import base64
+import io
 import json
 import mimetypes
+import subprocess
 import threading
 import time
 import webbrowser
+import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlparse
@@ -34,6 +38,14 @@ from src import config  # noqa: E402
 from src.chatterbox_engine import ChatterboxClient, ChatterboxUnavailable  # noqa: E402
 
 OUT_DIR = config.OUTPUT_DIR / "chatterbox_preview"
+UPLOAD_DIR = config.VOICES_DIR / "uploads"
+MAX_REFERENCE_BYTES = 30 * 1024 * 1024
+MAX_REQUEST_BYTES = int(MAX_REFERENCE_BYTES * 4 / 3) + 2 * 1024 * 1024
+PREVIEW_LINES = {
+    "hi": "नमस्ते! यह मेरी नई आवाज़ है… कैसी लगी?",
+    "en": "Hello! This is my new voice… how does it sound?",
+    "hinglish": "Hello! यह मेरी नई आवाज़ है… कैसी लगी?",
+}
 
 LANGUAGE_LABELS = {
     "hi": "Hindi",
@@ -92,6 +104,129 @@ def _default_voice(rows: list[dict]) -> str:
         if "kamini" in row["label"].lower():
             return row["path"]
     return rows[0]["path"] if rows else ""
+
+
+def _normalize_reference(raw: bytes, suffix: str) -> tuple[bytes, float]:
+    """Turn any uploaded/recorded audio into a clean 24 kHz mono PCM WAV."""
+    if not raw:
+        raise ValueError("The audio file is empty.")
+    if len(raw) > MAX_REFERENCE_BYTES:
+        raise ValueError("That file is too large — keep the reference under 30 MB.")
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    stem = time.strftime("ref-%Y%m%d-%H%M%S")
+    src = OUT_DIR / f".ref-src-{stem}{suffix or '.bin'}"
+    dst = OUT_DIR / f".ref-dst-{stem}.wav"
+    try:
+        src.write_bytes(raw)
+        try:
+            proc = subprocess.run(
+                [
+                    config.FFMPEG,
+                    "-y",
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-i",
+                    str(src),
+                    "-vn",
+                    "-ac",
+                    "1",
+                    "-ar",
+                    "24000",
+                    "-c:a",
+                    "pcm_s16le",
+                    str(dst),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+        except FileNotFoundError as exc:
+            raise ValueError("FFmpeg is not available on PATH.") from exc
+        if proc.returncode != 0 or not dst.is_file():
+            tail = [line for line in (proc.stderr or "").strip().splitlines() if line]
+            raise ValueError(
+                f"Could not read that audio: {tail[-1] if tail else 'ffmpeg failed'}"
+            )
+        data = dst.read_bytes()
+    finally:
+        src.unlink(missing_ok=True)
+        dst.unlink(missing_ok=True)
+    with wave.open(io.BytesIO(data), "rb") as handle:
+        frames = handle.getnframes()
+        rate = handle.getframerate() or 24000
+    seconds = frames / float(rate)
+    if seconds < 1.0:
+        raise ValueError("That clip is too short — use at least 2 seconds of clean speech.")
+    if seconds > 45.0:
+        raise ValueError("That clip is too long — keep the reference under 45 seconds.")
+    return data, seconds
+
+
+def save_clone(payload: dict) -> dict:
+    """Store a reference clip in assets/voices/uploads and preview the clone."""
+    name = " ".join(str(payload.get("name") or "").split())[:48]
+    encoded = payload.get("data") or ""
+    if not encoded:
+        return {"ok": False, "message": "Choose or record a clip first."}
+    try:
+        raw = base64.b64decode(str(encoded).split(",")[-1], validate=False)
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "message": f"Could not decode the audio: {exc}"}
+    suffix = Path(str(payload.get("filename") or "clip.bin")).suffix.lower()[:10] or ".bin"
+    try:
+        data, seconds = _normalize_reference(raw, suffix)
+    except ValueError as exc:
+        return {"ok": False, "message": str(exc)}
+
+    language = str(payload.get("language") or "hi")
+    if language not in PREVIEW_LINES:
+        language = "hi"
+    gender = str(payload.get("gender") or "female")
+    age = str(payload.get("age") or "young")
+    if not name:
+        name = f"Cloned voice {time.strftime('%H:%M')}"
+    try:
+        from src.voice_catalog import save_upload
+
+        entry = save_upload(name, data, gender, age, language)
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "message": f"Could not save the voice: {exc}"}
+
+    reference = Path(entry["wav"])
+    result = {
+        "ok": True,
+        "voice": {
+            "id": entry["id"],
+            "label": entry["label"],
+            "path": str(reference),
+            "file": reference.name,
+            "seconds": round(seconds, 2),
+            "gender": entry["gender"],
+            "age": entry["age"],
+            "language": language,
+        },
+        "reference_url": f"/uploads/{reference.name}",
+        "preview": None,
+        "preview_error": "",
+    }
+    try:
+        preview = synthesize(
+            {
+                "text": PREVIEW_LINES[language],
+                "language": "hi" if language == "hinglish" else language,
+                "voice": str(reference),
+                "exaggeration": payload.get("exaggeration", 0.5),
+                "cfg_weight": payload.get("cfg_weight", 0.5),
+            }
+        )
+        if preview.get("ok"):
+            result["preview"] = preview
+        else:
+            result["preview_error"] = preview.get("message") or "Preview failed."
+    except Exception as exc:  # noqa: BLE001
+        result["preview_error"] = f"{type(exc).__name__}: {exc}"
+    return result
 
 
 def _set_state(**kwargs) -> None:
@@ -213,10 +348,18 @@ PAGE = """<!doctype html>
   .sub{color:var(--muted);margin:6px 0 26px}
   .card{background:linear-gradient(180deg,#121f33,#0f1929);border:1px solid var(--line);border-radius:16px;padding:20px;box-shadow:0 18px 48px rgba(0,0,0,.35)}
   label{display:block;font-size:.78rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 7px}
-  textarea,select,input[type=number]{width:100%;background:#0b1524;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:11px 12px;font:inherit}
+  textarea,select,input[type=text],input[type=number]{width:100%;background:#0b1524;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:11px 12px;font:inherit}
   textarea{min-height:104px;resize:vertical;line-height:1.6}
-  textarea:focus,select:focus{outline:2px solid rgba(110,168,254,.45);outline-offset:1px}
+  textarea:focus,select:focus,input[type=text]:focus{outline:2px solid rgba(110,168,254,.45);outline-offset:1px}
   .row{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:16px}
+  .row.three{grid-template-columns:repeat(3,1fr)}
+  .cardhead{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:4px}
+  h2{font-size:1.02rem;margin:0;letter-spacing:.2px}
+  .sub2{color:var(--muted);font-size:.85rem;margin:5px 0 0;max-width:52ch}
+  .picker{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .btn.ghost{background:#0b1524;border-color:var(--line);color:var(--text);font-weight:500;padding:9px 14px}
+  .btn.ghost:hover{border-color:#3d6fc4;filter:none}
+  .card + .card{margin-top:22px}
   .sliders{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:18px}
   .slider{display:flex;align-items:center;gap:10px}
   .slider input{flex:1;accent-color:var(--accent)}
@@ -226,13 +369,15 @@ PAGE = """<!doctype html>
   button:hover{filter:brightness(1.08)}
   button:disabled{opacity:.55;cursor:progress}
   .hint{color:var(--muted);font-size:.85rem}
-  audio{width:100%;margin-top:20px;filter:invert(.92) hue-rotate(180deg);border-radius:10px;background:#0b1524}
+  audio{width:100%;margin-top:0;filter:invert(.92) hue-rotate(180deg);border-radius:10px;background:#0b1524}
   .out{margin-top:14px;font-size:.85rem;color:var(--muted);word-break:break-all}
   .out b{color:var(--text);font-weight:600}
   .err{color:var(--bad)}
+  .players{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-top:20px}
+  .players label{margin-top:0}
   footer{margin-top:26px;color:#6f82a0;font-size:.8rem}
   code{background:#0b1524;border:1px solid var(--line);border-radius:6px;padding:1px 6px}
-  @media(max-width:640px){.row,.sliders{grid-template-columns:1fr}}
+  @media(max-width:640px){.row,.sliders,.row.three{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -282,6 +427,75 @@ PAGE = """<!doctype html>
 
     <audio id="player" controls style="display:none"></audio>
     <div class="out" id="out"></div>
+  </div>
+
+  <div class="card" id="cloneCard">
+    <div class="cardhead">
+      <div>
+        <h2>Clone a voice</h2>
+        <p class="sub2">Upload a clip or record 5–20 seconds of clean speech. It is saved to <code>assets/voices/uploads</code>, joins the cast picker, and can be auditioned below.</p>
+      </div>
+      <span class="pill" id="clonePill"><span class="dot"></span><span id="clonePillText">idle</span></span>
+    </div>
+
+    <div class="row">
+      <div>
+        <label>Reference audio</label>
+        <div class="picker">
+          <input id="cloneFile" type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg,.webm,.flac" hidden>
+          <button type="button" class="btn ghost" id="clonePick">Choose file</button>
+          <button type="button" class="btn ghost" id="cloneRec">● Record</button>
+          <span class="hint" id="cloneFileLabel">no clip selected</span>
+        </div>
+      </div>
+      <div>
+        <label for="cloneName">Voice name</label>
+        <input id="cloneName" type="text" placeholder="e.g. Dadi Kamla" maxlength="48">
+      </div>
+    </div>
+
+    <div class="row three">
+      <div>
+        <label for="cloneGender">Gender</label>
+        <select id="cloneGender">
+          <option value="female" selected>Female</option>
+          <option value="male">Male</option>
+        </select>
+      </div>
+      <div>
+        <label for="cloneAge">Age</label>
+        <select id="cloneAge">
+          <option value="young" selected>Young</option>
+          <option value="middle">Middle</option>
+          <option value="elder">Elder</option>
+        </select>
+      </div>
+      <div>
+        <label for="cloneLang">Voice language</label>
+        <select id="cloneLang">
+          <option value="hi" selected>Hindi</option>
+          <option value="en">English</option>
+          <option value="hinglish">Hinglish</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button type="button" id="cloneSave">Save &amp; preview</button>
+      <span class="hint" id="cloneHint">Pick a clip, name it, then save.</span>
+    </div>
+
+    <div class="players" id="clonePlayers" style="display:none">
+      <div>
+        <label>Reference · what it clones</label>
+        <audio id="refPlayer" controls></audio>
+      </div>
+      <div id="clonePreviewBox" style="display:none">
+        <label>Cloned voice</label>
+        <audio id="clonePlayer" controls></audio>
+      </div>
+    </div>
+    <div class="out" id="cloneOut"></div>
   </div>
 
   <footer>
@@ -374,6 +588,179 @@ PAGE = """<!doctype html>
 
   speak.addEventListener("click", run);
   poll();
+
+  /* ---------------------------------------------------------------- clone */
+  const cloneState = { blob: null, filename: "", rec: null, chunks: [] };
+  const clonePill = $("#clonePill"), clonePillText = $("#clonePillText");
+  const cloneHint = $("#cloneHint"), cloneOut = $("#cloneOut");
+  const clonePlayers = $("#clonePlayers"), clonePreviewBox = $("#clonePreviewBox");
+  const refPlayer = $("#refPlayer"), clonePlayer = $("#clonePlayer");
+
+  function setClonePill(tone, text) {
+    clonePill.className = "pill " + (tone || "");
+    clonePillText.textContent = text;
+  }
+
+  function setClip(blob, filename, label) {
+    cloneState.blob = blob;
+    cloneState.filename = filename || "clip.webm";
+    $("#cloneFileLabel").textContent = label;
+    if (!blob) return;
+    clonePlayers.style.display = "";
+    refPlayer.src = URL.createObjectURL(blob);
+  }
+
+  function pickFile(event) {
+    const file = event.target.files && event.target.files[0];
+    if (!file) return;
+    if (!file.size) { cloneHint.textContent = "That file is empty."; return; }
+    if (file.size > 30 * 1024 * 1024) {
+      cloneHint.textContent = "That file is too large — keep the reference under 30 MB.";
+      setClonePill("error", "too large");
+      return;
+    }
+    const mb = (file.size / 1024 / 1024).toFixed(1);
+    setClip(file, file.name, file.name + " · " + mb + " MB");
+    if (!$("#cloneName").value.trim()) {
+      $("#cloneName").value = file.name.replace(/\\.[^.]+$/, "").slice(0, 48);
+    }
+    cloneHint.textContent = "Clip ready. Name it and press Save & preview.";
+    setClonePill("", "clip ready");
+  }
+
+  async function toggleRecord() {
+    const active = cloneState.rec;
+    if (active && active.state === "recording") { active.stop(); return; }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+      });
+      const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+        ? "audio/webm;codecs=opus"
+        : "";
+      const recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+      cloneState.rec = recorder;
+      cloneState.chunks = [];
+      const started = Date.now();
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size) cloneState.chunks.push(e.data);
+      };
+      recorder.onstop = () => {
+        const seconds = (Date.now() - started) / 1000;
+        stream.getTracks().forEach((track) => track.stop());
+        cloneState.rec = null;
+        $("#cloneRec").textContent = "● Record";
+        const blob = new Blob(cloneState.chunks, { type: recorder.mimeType || "audio/webm" });
+        if (!blob.size) {
+          cloneHint.textContent = "Nothing was recorded — try again.";
+          setClonePill("error", "empty");
+          return;
+        }
+        setClip(blob, "recording.webm", "recorded " + seconds.toFixed(1) + " s");
+        cloneHint.textContent = "Recording ready. Name it and press Save & preview.";
+        setClonePill("", "clip ready");
+      };
+      recorder.start();
+      $("#cloneRec").textContent = "■ Stop";
+      setClonePill("loading", "recording…");
+      cloneHint.textContent = "Recording… speak naturally for 5–20 seconds.";
+      setTimeout(() => {
+        if (cloneState.rec && cloneState.rec.state === "recording") cloneState.rec.stop();
+      }, 30000);
+    } catch (err) {
+      cloneHint.textContent =
+        "Microphone unavailable: " + err.message + " — you can upload a file instead.";
+      setClonePill("error", "no mic");
+    }
+  }
+
+  function blobToBase64(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = String(reader.result || "");
+        resolve(result.includes(",") ? result.split(",", 2)[1] : result);
+      };
+      reader.onerror = () => reject(reader.error || new Error("could not read the clip"));
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  async function saveClone() {
+    if (!cloneState.blob) {
+      cloneHint.textContent = "Pick a file or record a clip first.";
+      return;
+    }
+    const btn = $("#cloneSave");
+    btn.disabled = true;
+    setClonePill("loading", "saving…");
+    cloneHint.textContent = "Saving the reference and rendering a preview…";
+    cloneOut.textContent = "";
+    try {
+      const data = await blobToBase64(cloneState.blob);
+      const res = await fetch("/api/clone", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: $("#cloneName").value.trim(),
+          filename: cloneState.filename,
+          data,
+          gender: $("#cloneGender").value,
+          age: $("#cloneAge").value,
+          language: $("#cloneLang").value,
+          exaggeration: Number(ex.value),
+          cfg_weight: Number(cfg.value),
+        }),
+      });
+      const result = await res.json();
+      if (!result.ok) {
+        cloneHint.textContent = result.message || "Could not save that voice.";
+        setClonePill("error", "failed");
+        return;
+      }
+      const voice = result.voice;
+      let option = [...document.querySelectorAll("#voice option")].find(
+        (item) => item.value === voice.path,
+      );
+      if (!option) {
+        option = document.createElement("option");
+        option.value = voice.path;
+        option.textContent = "uploads/" + voice.file;
+        $("#voice").appendChild(option);
+      }
+      $("#voice").value = voice.path;
+      refPlayer.src = result.reference_url + "?t=" + Date.now();
+      clonePlayers.style.display = "";
+      if (result.preview && result.preview.url) {
+        clonePreviewBox.style.display = "";
+        clonePlayer.src = result.preview.url + "?t=" + Date.now();
+        clonePlayer.play().catch(() => {});
+        setClonePill("ready", "clone ready");
+        cloneHint.textContent = "Saved. The new voice is selected above — press Speak to use it.";
+        cloneOut.innerHTML =
+          "<b>" + voice.seconds + "s</b> reference · <b>" + result.preview.seconds +
+          "s</b> preview · saved as <b>" + voice.label + "</b><br>" + voice.path;
+      } else {
+        clonePreviewBox.style.display = "none";
+        setClonePill("ready", "saved");
+        cloneHint.textContent =
+          "Saved, but the preview could not render: " + (result.preview_error || "unknown error");
+        cloneOut.innerHTML =
+          "<b>" + voice.seconds + "s</b> reference · saved as <b>" + voice.label +
+          "</b><br>" + voice.path;
+      }
+    } catch (err) {
+      cloneHint.textContent = "Save failed: " + err.message;
+      setClonePill("error", "failed");
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  $("#clonePick").addEventListener("click", () => $("#cloneFile").click());
+  $("#cloneFile").addEventListener("change", pickFile);
+  $("#cloneRec").addEventListener("click", toggleRecord);
+  $("#cloneSave").addEventListener("click", saveClone);
 </script>
 </body>
 </html>
@@ -445,22 +832,36 @@ class Handler(BaseHTTPRequestHandler):
             data = candidate.read_bytes()
             self._send(200, data, ctype)
             return
+        if path.startswith("/uploads/"):
+            name = Path(unquote(path[len("/uploads/"):])).name
+            if not name.lower().endswith(".wav"):
+                self._json({"ok": False, "message": "Not found."}, 404)
+                return
+            candidate = (UPLOAD_DIR / name).resolve()
+            if candidate.parent != UPLOAD_DIR.resolve() or not candidate.is_file():
+                self._json({"ok": False, "message": "Not found."}, 404)
+                return
+            self._send(200, candidate.read_bytes(), "audio/wav")
+            return
         self._json({"detail": "Not Found"}, 404)
 
     def do_POST(self) -> None:  # noqa: N802
         path = urlparse(self.path).path
-        if path != "/api/speak":
+        if path not in {"/api/speak", "/api/clone"}:
             self._json({"ok": False, "message": "Not found."}, 404)
             return
         try:
             length = int(self.headers.get("Content-Length") or 0)
+            if length > MAX_REQUEST_BYTES:
+                self._json({"ok": False, "message": "That upload is too large."}, 413)
+                return
             payload = json.loads(self.rfile.read(length) or b"{}")
             if not isinstance(payload, dict):
                 raise ValueError("expected an object")
         except Exception as exc:  # noqa: BLE001
             self._json({"ok": False, "message": f"Bad request: {exc}"}, 400)
             return
-        result = synthesize(payload)
+        result = save_clone(payload) if path == "/api/clone" else synthesize(payload)
         self._json(result, 200 if result.get("ok") else 400)
 
 
